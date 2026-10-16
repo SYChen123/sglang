@@ -2189,6 +2189,7 @@ class Envs:
     SGLANG_OPT_DSV41_ENGRAM_HOST_STAGING = EnvBool(False)
     # Replicated CP decode rows need no CP-size alignment.
     SGLANG_CP_DISABLE_DECODE_UNPADDING = EnvBool(False)
+    SGLANG_OPT_DSV41_C2_EPILOGUE = EnvBool(False)
 
     # Kernels and indexer
     SGLANG_OPT_DEEPGEMM_HC_PRENORM = EnvBool(True)
