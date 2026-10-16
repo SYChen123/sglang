@@ -1452,6 +1452,8 @@ def get_cuda_graph_batch_size_alignment(
     include_cp_alignment: bool = True,
 ) -> int:
     """Decode may waive CP alignment only when no gathered buffer needs it."""
+    from sglang.srt.layers.cp.padding import should_unpad_cp_decode_attn_tp
+
     if gathered_buffer_required is None:
         gathered_buffer_required = require_gathered_buffer()
     alignment = 1
@@ -1461,7 +1463,10 @@ def get_cuda_graph_batch_size_alignment(
         alignment *= get_parallel().attn_tp_size
     # TODO: unverified on NVIDIA; drop the gate once validated on CUDA.
     if (
-        (include_cp_alignment or gathered_buffer_required)
+        (
+            (include_cp_alignment and not should_unpad_cp_decode_attn_tp())
+            or gathered_buffer_required
+        )
         and not is_hip()
         and alignment % get_parallel().attn_cp_size != 0
     ):
