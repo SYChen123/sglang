@@ -22,6 +22,7 @@ from sglang.srt.layers.cp.utils import (
     prepare_cp_forward,
 )
 from sglang.srt.layers.moe.utils import get_moe_a2a_backend
+from sglang.srt.model_executor.model_interfaces import prepare_language_model_inputs
 from sglang.srt.runtime_context import get_parallel, get_platform
 
 if TYPE_CHECKING:
@@ -143,10 +144,13 @@ class DSV4CPBCGInput(PrefillCPBCGInput):
         raw_tokens = int(forward_batch.extend_num_tokens)
         global_input_ids = forward_batch.input_ids[:raw_tokens]
         global_positions = forward_batch.positions[:raw_tokens]
-        local_input_ids = cp_shard_hidden_states(global_input_ids, forward_batch)
-        global_input_embeds = runner.model_runner.model.get_input_embeddings()(
-            global_input_ids
+        model = runner.model_runner.model
+        language_input_ids, global_input_embeds = prepare_language_model_inputs(
+            model, global_input_ids, forward_batch, None
         )
+        local_input_ids = cp_shard_hidden_states(language_input_ids, forward_batch)
+        if global_input_embeds is None:
+            global_input_embeds = model.get_input_embeddings()(language_input_ids)
         local_input_embeds, local_positions = cp_split_before_forward(
             global_input_embeds,
             global_positions,
@@ -189,7 +193,7 @@ class DSV4CPBCGInput(PrefillCPBCGInput):
         # TP-MoE all-gathers hidden rows in CP rank order before routing.
         forward_batch.cp_input_ids = input_ids
         if self.global_input_ids is not None:
-            global_ids = cp_interleave_input_ids(global_input_ids, forward_batch)
+            global_ids = cp_interleave_input_ids(language_input_ids, forward_batch)
             if global_ids.numel() > self.global_input_ids.numel():
                 raise RuntimeError("CP global token IDs exceed the capture buffer")
             forward_batch.input_ids_global = self.global_input_ids[: global_ids.numel()]

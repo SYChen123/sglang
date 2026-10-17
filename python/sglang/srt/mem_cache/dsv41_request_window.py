@@ -186,7 +186,7 @@ def window_layout(
                 write_loc,
                 torch.arange(
                     history_rows + n,
-                    history_rows + padded_rows,
+                    history_rows + n,
                     dtype=torch.int32,
                     device=device,
                 ),
