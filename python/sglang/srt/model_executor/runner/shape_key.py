@@ -28,3 +28,5 @@ class ShapeKey:
     attention_variant: Optional[str] = None
     # Target-verify logits format (vocab shards or full logits); None is the only one.
     logits_variant: Optional[str] = None
+    # Independent CP-local decoder shape within a prefill BCG body.
+    decoder_tail_local_rows: Optional[int] = None
