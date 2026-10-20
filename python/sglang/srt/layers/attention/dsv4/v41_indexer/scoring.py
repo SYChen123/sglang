@@ -422,6 +422,7 @@ class ChunkScores(msgspec.Struct, frozen=True):
     scores: torch.Tensor
     candidate_only: bool = False
     use_ragged_topk: bool = False
+    candidate_blocks: Optional[torch.Tensor] = None  # compact columns -> logical K
 
 
 class DecodeScores(msgspec.Struct, frozen=True):
@@ -444,7 +445,12 @@ def prefill_requests(
     from .sm90_prefill import use_sm90_prefill
 
     if use_sm90_prefill(inputs):
-        yield from sm90_requests(inputs, token_to_kv_pool)
+        yield from sm90_requests(
+            inputs,
+            token_to_kv_pool,
+            candidate_blocks=candidate_blocks,
+            candidate_block_size=candidate_block_size,
+        )
         return
     pool = token_to_kv_pool
     ratio = inputs.compress_ratio
