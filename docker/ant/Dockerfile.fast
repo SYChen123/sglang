@@ -1,0 +1,27 @@
+ARG RUNTIME_BASE_IMAGE
+ARG RUNTIME_BASE_IMAGE_TAG
+FROM ${RUNTIME_BASE_IMAGE}:${RUNTIME_BASE_IMAGE_TAG}
+
+ARG SGLANG_WHL_URL
+ARG SGLANG_KERNEL_WHL_URL
+ARG SGLANG_BUILD_COMMIT=unknown
+ARG SGLANG_BUILD_URL=
+ARG SGLANG_IMAGE_TAG=local/sglang:dev
+
+# The base must already be a full runtime built from this release branch.
+# Preserve its dependencies and prebuilt router 0.1.9; never build Rust.
+RUN --mount=type=bind,source=.,target=/tmp/build_repo \
+    /opt/sglang/bin/python /tmp/build_repo/docker/ant/install_wheels.py
+
+ENV SGLANG_BUILD_RUST_EXTS=none \
+    SGLANG_RUST_BUILD_MODE=never \
+    SGLANG_UNIFIED_RADIX_TREE_CORE_BACKEND=python \
+    SGLANG_BUILD_COMMIT=${SGLANG_BUILD_COMMIT} \
+    SGLANG_BUILD_URL=${SGLANG_BUILD_URL} \
+    SGLANG_IMAGE_TAG=${SGLANG_IMAGE_TAG}
+LABEL org.opencontainers.image.revision="${SGLANG_BUILD_COMMIT}" \
+      org.opencontainers.image.version="${SGLANG_IMAGE_TAG}" \
+      org.opencontainers.image.url="${SGLANG_BUILD_URL}" \
+      ai.sglang.build.commit="${SGLANG_BUILD_COMMIT}" \
+      ai.sglang.build.url="${SGLANG_BUILD_URL}" \
+      ai.sglang.image.tag="${SGLANG_IMAGE_TAG}"

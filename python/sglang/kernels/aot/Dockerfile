@@ -100,8 +100,11 @@ RUN --mount=type=cache,id=sgl-kernel-pip,target=/root/.cache/pip \
       13.0) TORCH_VER=2.14.1; CU_TAG=cu130 ;; \
       *) echo "Unsupported CUDA version: ${CUDA_VERSION}" && exit 1 ;; \
     esac; \
-    ${PYTHON_ROOT_PATH}/bin/pip install torch==${TORCH_VER} --index-url ${PYTORCH_INDEX_BASE}/${CU_TAG}; \
-    ${PYTHON_ROOT_PATH}/bin/pip install ninja setuptools==75.0.0 wheel==0.41.0 numpy uv scikit-build-core --index-url ${PIP_DEFAULT_INDEX}
+    if ! ${PYTHON_ROOT_PATH}/bin/pip install "torch==${TORCH_VER}" --index-url "${PYTORCH_INDEX_BASE%/}/${CU_TAG}"; then \
+      [ "${PYTORCH_INDEX_BASE%/}" != "https://download.pytorch.org/whl" ]; \
+      ${PYTHON_ROOT_PATH}/bin/pip install "torch==${TORCH_VER}" --index-url "https://download.pytorch.org/whl/${CU_TAG}"; \
+    fi; \
+    ${PYTHON_ROOT_PATH}/bin/pip install ninja setuptools==77.0.3 wheel==0.41.0 numpy uv scikit-build-core --index-url ${PIP_DEFAULT_INDEX}
 
 # Build stage: copy source and build wheel
 FROM deps AS build

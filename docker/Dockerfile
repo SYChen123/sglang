@@ -1,10 +1,11 @@
 ARG CUDA_VERSION=13.0.3
 ARG UV_VERSION=latest
 ARG PYTHON_VERSION=3.12
+ARG RUNTIME_BASE_IMAGE=nvidia/cuda:${CUDA_VERSION}-cudnn-devel-ubuntu24.04
 
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 
-FROM nvidia/cuda:${CUDA_VERSION}-cudnn-devel-ubuntu24.04 AS base
+FROM ${RUNTIME_BASE_IMAGE} AS base
 
 ARG TARGETARCH
 ARG BUILD_TYPE=all
@@ -21,6 +22,17 @@ ARG INSTALL_FLASHINFER_JIT_CACHE=0
 ARG FLASHINFER_VERSION=0.7.1
 ARG MOONCAKE_VERSION=0.3.13.post1
 ARG MSCCLPP_VERSION=sglang-v0.10.1
+ARG INSTALL_ANT_RUNTIME=0
+ENV SGLANG_BUILD_RUST_EXTS=none \
+    SGLANG_RUST_BUILD_MODE=never \
+    SGLANG_UNIFIED_RADIX_TREE_CORE_BACKEND=python \
+    ENGINE_TYPE=sglang
+
+# NGC's system-Python constraints do not describe the isolated SGLang venv.
+RUN if [ "${INSTALL_ANT_RUNTIME}" = "1" ] && [ -f /etc/pip/constraint.txt ]; then \
+        cp /etc/pip/constraint.txt /etc/pip/ngc_constraint.txt \
+        && : > /etc/pip/constraint.txt; \
+    fi
 
 ENV DEBIAN_FRONTEND=noninteractive \
     CUDA_HOME=/usr/local/cuda \
@@ -33,8 +45,11 @@ ENV PATH="${PATH}:/usr/local/nvidia/bin" \
 
 # Replace Ubuntu sources if specified
 RUN if [ -n "$UBUNTU_MIRROR" ]; then \
-    sed -i "s|http://.*archive.ubuntu.com|$UBUNTU_MIRROR|g" /etc/apt/sources.list && \
-    sed -i "s|http://.*security.ubuntu.com|$UBUNTU_MIRROR|g" /etc/apt/sources.list; \
+    for source in /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources; do \
+        if [ -f "$source" ]; then \
+            sed -i -E "s|https?://[^ ]*archive.ubuntu.com|$UBUNTU_MIRROR|g; s|https?://security.ubuntu.com|$UBUNTU_MIRROR|g" "$source"; \
+        fi; \
+    done; \
 fi
 
 # create virtual env for sglang to avoid conflict with system python packages
@@ -45,17 +60,16 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/python \
     UV_LINK_MODE=copy \
     VIRTUAL_ENV=/opt/sglang
 RUN --mount=type=cache,target=/root/.cache/uv \
-    if [ -n "${PIP_DEFAULT_INDEX}" ]; then \
-        mkdir -p /etc/uv \
-        && printf '[[index]]\nurl = "%s"\ndefault = true\n' "${PIP_DEFAULT_INDEX}" > /etc/uv/uv.toml; \
-    fi \
-    && if [ "${GITHUB_ARTIFACTORY}" != "github.com" ]; then \
+    --mount=type=cache,target=/root/.cache/pip \
+    if [ "${GITHUB_ARTIFACTORY}" != "github.com" ]; then \
         export UV_PYTHON_INSTALL_MIRROR="https://${GITHUB_ARTIFACTORY}/astral-sh/python-build-standalone/releases/download"; \
     fi \
     && uv --version \
     && uv python install ${PYTHON_VERSION} \
-    && uv venv --seed --python ${PYTHON_VERSION} /opt/sglang \
-    && uv pip install --upgrade pip \
+    && uv venv --python ${PYTHON_VERSION} /opt/sglang \
+    && /opt/sglang/bin/python3 -m ensurepip --upgrade \
+    && /opt/sglang/bin/python3 -m pip install --upgrade pip \
+        --index-url "${PIP_DEFAULT_INDEX:-https://pypi.org/simple}" \
     && /opt/sglang/bin/python -VV
 ENV PATH="/opt/sglang/bin:${PATH}"
 
@@ -131,7 +145,7 @@ RUN --mount=type=cache,target=/var/cache/apt,id=base-apt \
     && rm -rf /var/lib/apt/lists/* \
     && apt-get clean
 
-# Replace pip global cache if specified
+# Match the reference branches' default package index.
 RUN if [ -n "${PIP_DEFAULT_INDEX}" ]; then \
     python3 -m pip config set global.index-url ${PIP_DEFAULT_INDEX}; \
 fi
@@ -163,11 +177,11 @@ ENV LANG=en_US.UTF-8 \
 #
 #   base
 #     |
-#     +-- torch_deps ------> flashinfer_cache (needs flashinfer)
-#     |                  \-> hpc_ops_builder (cmake-only build)
+#     +-- torch_deps ------> hpc_ops_builder (cmake-only build)
+#     +-- cmake_builder ---> hpc_ops_builder / framework / runtime
 #     |
+#     +-- flashinfer_cache (pinned artifact wheels, no dependency solve)
 #     +-- devtools_builder (independent)
-#     +-- gateway_builder  (independent, only needs gateway source)
 #     |
 #     v
 #   framework (combines all artifacts)
@@ -185,35 +199,23 @@ ARG GITHUB_ARTIFACTORY
 
 WORKDIR /sgl-workspace
 
-# Rust toolchain for setuptools-rust extensions (e.g. sglang-grpc).
-# Requires >= 1.85 (edition 2024). Inherited by framework via FROM torch_deps.
-ENV PATH="/root/.cargo/bin:${PATH}"
-RUN curl --proto '=https' --tlsv1.2 --retry 3 --retry-delay 2 -sSf https://sh.rustup.rs \
-        | sh -s -- -y --no-modify-path --profile minimal \
-    && rustc --version && cargo --version
-
 # Install sgl-kernel (from pre-built wheel)
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install --upgrade pip setuptools wheel html5lib six \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python3 -m pip install --upgrade pip setuptools wheel html5lib six \
     && case "$CUDA_VERSION" in \
         13.0.3) ;; \
         *) echo "Unsupported CUDA version: $CUDA_VERSION" && exit 1 ;; \
     esac \
-    # --no-deps prevents uv from pulling torch from default PyPI
-    && uv pip install sglang-kernel==${SGL_KERNEL_VERSION} --reinstall --no-deps
+    # --no-deps prevents pip from pulling torch from the default index.
+    && python3 -m pip install sglang-kernel==${SGL_KERNEL_VERSION} --force-reinstall --no-deps
 
-# Copy the dependency spec, Rust extension sources, and shared API types.
-# Split from the pip install so changes to these build inputs invalidate the
-# dependency layer, while unrelated Python source changes do not.
+# The dependency stub builds no Rust and does not need Cargo workspace sources.
 COPY python/pyproject.toml /tmp/sglang_deps/python/pyproject.toml
-COPY rust/sglang-grpc      /tmp/sglang_deps/rust/sglang-grpc
-COPY rust/sglang-mm        /tmp/sglang_deps/rust/sglang-mm
-COPY rust/sglang-api-types /tmp/sglang_deps/rust/sglang-api-types
+COPY docker/ant/runtime-build-constraints.txt /tmp/runtime-build-constraints.txt
 
 # Install sglang dependencies (torch, transformers, etc.).
 # Generate constraints.txt to prevent reinstalling these deps in later stages.
-RUN --mount=type=cache,target=/root/.cache/uv \
-    --mount=type=cache,target=/root/.cargo/registry \
+RUN --mount=type=cache,target=/root/.cache/pip \
     case "$CUDA_VERSION" in \
         13.0.3) CUINDEX=130 ;; \
         *) echo "Unsupported CUDA version: $CUDA_VERSION" && exit 1 ;; \
@@ -224,11 +226,14 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     && echo '__version__ = "0.0.0"' > sglang/version.py \
     && touch README.md \
     && touch LICENSE \
-    && uv pip install --extra-index-url https://download.pytorch.org/whl/cu${CUINDEX} \
-        --index-strategy unsafe-best-match ".[${BUILD_TYPE}]" \
+    # Resolve the later RunAI S3 requirement before freezing dateutil's version.
+    # pip uses the internal default index plus the references' Huawei index;
+    # it does not apply the project's tool.uv.index pointing at public PyPI.
+    && python3 -m pip install -c /tmp/runtime-build-constraints.txt \
+        --extra-index-url https://repo.huaweicloud.com/pytorch/whl/cu${CUINDEX} ".[${BUILD_TYPE}]" \
     && cd /sgl-workspace \
     && rm -rf /tmp/sglang_deps \
-    && uv pip freeze | grep -vE "^sglang( |==|@)" > /sgl-workspace/constraints.txt
+    && python3 -m pip freeze --exclude sglang > /sgl-workspace/constraints.txt
 
 # Cosmos3 guardrails default ON: sglang enables them whenever `cosmos_guardrail`
 # is importable (Cosmos3Pipeline.create_pipeline_stages); opt out at runtime with
@@ -238,61 +243,95 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # by retinaface-py — would shadow our opencv-python-headless cv2). The deps not
 # already in the image are installed explicitly; the find_spec check mirrors
 # sglang's availability probe plus cosmos_guardrail's own imports.
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install --no-deps \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python3 -m pip install --no-deps \
         cosmos-guardrail==0.3.1 \
         retinaface-py==0.0.2 \
-    && uv pip install \
+    && python3 -m pip install \
         "better-profanity==0.7.0" \
         "nltk==3.9.1" \
         "peft==0.18.1" \
     && python3 -c "import importlib.util as u; missing = [m for m in ('cosmos_guardrail', 'retinaface', 'better_profanity', 'nltk', 'cv2', 'peft', 'sentencepiece') if u.find_spec(m) is None]; assert not missing, f'guardrail deps missing: {missing}'"
 
+# Shared native CMake, independent of Torch and developer tools.
+FROM base AS cmake_builder
+ARG GITHUB_ARTIFACTORY
+
+# Install the existing standalone CMake before any native builder needs it.
+# NGC's /usr/local/bin/cmake can be a Python wrapper for its system interpreter;
+# using the complete native distribution avoids mixing it with /opt/sglang.
+RUN CMAKE_VERSION=3.31.1 \
+    && ARCH=$(uname -m) \
+    && CMAKE_INSTALLER="cmake-${CMAKE_VERSION}-linux-${ARCH}" \
+    && curl --retry 3 --retry-delay 2 -fsSL -o "/tmp/${CMAKE_INSTALLER}.tar.gz" \
+        "https://${GITHUB_ARTIFACTORY}/Kitware/CMake/releases/download/v${CMAKE_VERSION}/${CMAKE_INSTALLER}.tar.gz" \
+    && tar -xzf "/tmp/${CMAKE_INSTALLER}.tar.gz" -C /tmp \
+    && mv "/tmp/${CMAKE_INSTALLER}" /opt/cmake \
+    && rm -f "/tmp/${CMAKE_INSTALLER}.tar.gz" \
+    && /opt/cmake/bin/cmake --version
+ENV PATH="/opt/cmake/bin:${PATH}"
+
 ########################################################
-# PARALLEL STAGE 2: HPC-Ops Builder (needs torch_deps)
+# PARALLEL STAGE 2: HPC-Ops Builder (needs torch_deps and cmake_builder)
 ########################################################
 FROM torch_deps AS hpc_ops_builder
+COPY --from=cmake_builder /opt/cmake /opt/cmake
+ENV PATH="/opt/cmake/bin:${PATH}"
 
 # HPC-Ops (https://github.com/Tencent/hpc-ops, MIT): fused attention / MoE /
 # RoPE kernels from the Tencent Hunyuan AI Infra team, consumed by the opt-in
 # hpc_ops attention and MoE runner backends.
 ARG HPC_OPS_COMMIT=ab1a402724635507037426068f6cddc3d30dc0a8
+ARG GITHUB_ARTIFACTORY
+ARG HPC_OPS_BUILD_JOBS=4
+
+COPY docker/ant/configure_hpc_build.py /tmp/configure_hpc_build.py
 
 WORKDIR /build
 
 # The kernels target Hopper (sm90a) only, so skip non-x86_64 images.
 # setup.py derives the version from `git rev-parse`, so keep the .git dir
 # (a source zip archive would not build).
-RUN mkdir -p /wheels && \
+RUN --mount=type=cache,target=/root/.cache/hpc_ccache,id=sglang-hpc-ccache,sharing=locked \
+    mkdir -p /wheels && \
     if [ "$(uname -m)" = "x86_64" ]; then \
-        git clone https://github.com/Tencent/hpc-ops.git && \
+        git -c http.lowSpeedLimit=1024 -c http.lowSpeedTime=60 \
+            clone "https://${GITHUB_ARTIFACTORY}/Tencent/hpc-ops.git" && \
         cd hpc-ops && \
         git checkout ${HPC_OPS_COMMIT} && \
+        # Upstream setup.py hardcodes -j16 and overrides CMake's parallel env.
+        python3 /tmp/configure_hpc_build.py setup.py --jobs "${HPC_OPS_BUILD_JOBS}" && \
+        CCACHE_DIR=/root/.cache/hpc_ccache CCACHE_MAXSIZE=10G \
+        CCACHE_BASEDIR=/build/hpc-ops CCACHE_COMPILERCHECK=content \
+        CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache \
+        CMAKE_CUDA_COMPILER_LAUNCHER=ccache \
         python3 setup.py bdist_wheel -d /wheels; \
     fi
 
 ########################################################
-# PARALLEL STAGE 3: FlashInfer Cache (needs torch_deps)
+# PARALLEL STAGE 3: FlashInfer Cache (independent of torch_deps)
 ########################################################
-FROM torch_deps AS flashinfer_cache
+FROM base AS flashinfer_cache
 
 ARG CUDA_VERSION
 ARG INSTALL_FLASHINFER_JIT_CACHE
 ARG FLASHINFER_VERSION
 
 # Stage jit-cache/cubin artifacts into /flashinfer_jit_output for clean COPY later
-RUN --mount=type=cache,target=/root/.cache/uv \
+RUN --mount=type=cache,target=/root/.cache/pip \
     case "$CUDA_VERSION" in \
         13.0.3) CUINDEX=130 ;; \
         *) echo "Unsupported CUDA version: $CUDA_VERSION" && exit 1 ;; \
     esac \
     && mkdir -p /flashinfer_jit_output \
     # flashinfer-cubin is CUDA-version-agnostic, unlike jit-cache, so its index-url has no cu${CUINDEX} suffix
-    && uv pip install flashinfer-cubin==${FLASHINFER_VERSION} --index-url https://flashinfer.ai/whl \
+    && python3 -m pip install --no-deps "flashinfer-cubin==${FLASHINFER_VERSION}" \
+        --index-url https://pypi.antfin-inc.com/simple-dev \
     && cp -r /opt/sglang/lib/python3.12/site-packages/flashinfer_cubin /flashinfer_jit_output/ \
     && cp -r /opt/sglang/lib/python3.12/site-packages/flashinfer_cubin-*.dist-info /flashinfer_jit_output/ \
     && if [ "$INSTALL_FLASHINFER_JIT_CACHE" = "1" ]; then \
-        uv pip install flashinfer-jit-cache==${FLASHINFER_VERSION} --index-url https://flashinfer.ai/whl/cu${CUINDEX} \
+        python3 -m pip install --no-deps "flashinfer-jit-cache==${FLASHINFER_VERSION}+cu${CUINDEX}" \
+            --index-url https://pypi.antfin-inc.com/simple-dev \
         && cp -r /opt/sglang/lib/python3.12/site-packages/flashinfer_jit_cache /flashinfer_jit_output/ \
         && cp -r /opt/sglang/lib/python3.12/site-packages/flashinfer_jit_cache*.dist-info /flashinfer_jit_output/ ; \
     fi
@@ -303,6 +342,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 FROM base AS devtools_builder
 
 ARG GITHUB_ARTIFACTORY
+ARG GITHUB_RAW_ARTIFACTORY=raw.githubusercontent.com
 
 WORKDIR /tools
 
@@ -313,11 +353,11 @@ RUN --mount=type=cache,target=/var/cache/apt,id=devtools-apt \
     && rm -rf /var/lib/apt/lists/*
 
 # Download CLI tools (each in its own layer for parallel downloads)
-RUN curl --retry 3 --retry-delay 2 -LSso /tools/diff-so-fancy \
+RUN curl --retry 3 --retry-delay 2 -fLSso /tools/diff-so-fancy \
         https://${GITHUB_ARTIFACTORY}/so-fancy/diff-so-fancy/releases/download/v1.4.4/diff-so-fancy \
     && chmod +x /tools/diff-so-fancy
 
-RUN curl --retry 3 --retry-delay 2 -LSso /tools/clang-format \
+RUN curl --retry 3 --retry-delay 2 -fLSso /tools/clang-format \
         https://${GITHUB_ARTIFACTORY}/muttleyxd/clang-tools-static-binaries/releases/download/master-32d3ac78/clang-format-16_linux-amd64 \
     && chmod +x /tools/clang-format
 
@@ -328,53 +368,17 @@ RUN curl --retry 3 --retry-delay 2 -fsSL -o /tmp/clangd.zip \
     && mkdir -p /tools/lib && cp -r /tmp/clangd_18.1.3/lib/* /tools/lib/ \
     && rm -rf /tmp/clangd.zip /tmp/clangd_18.1.3
 
-RUN CMAKE_VERSION=3.31.1 \
-    && ARCH=$(uname -m) \
-    && CMAKE_INSTALLER="cmake-${CMAKE_VERSION}-linux-${ARCH}" \
-    && curl --retry 3 --retry-delay 2 -fsSL -o "/tmp/${CMAKE_INSTALLER}.tar.gz" \
-        "https://${GITHUB_ARTIFACTORY}/Kitware/CMake/releases/download/v${CMAKE_VERSION}/${CMAKE_INSTALLER}.tar.gz" \
-    && tar -xzf "/tmp/${CMAKE_INSTALLER}.tar.gz" -C /tmp \
-    && cp -r "/tmp/${CMAKE_INSTALLER}/bin/"* /tools/ \
-    && mkdir -p /tools/share && cp -r "/tmp/${CMAKE_INSTALLER}/share/"* /tools/share/ \
-    && rm -rf "/tmp/${CMAKE_INSTALLER}" "/tmp/${CMAKE_INSTALLER}.tar.gz"
-
 RUN curl --proto '=https' --tlsv1.2 --retry 3 --retry-delay 2 -sSf https://just.systems/install.sh | \
     sed "s|https://github.com|https://${GITHUB_ARTIFACTORY}|g" | \
     bash -s -- --tag 1.42.4 --to /tools
 
 # Install oh-my-zsh and plugins
-RUN sh -c "$(curl --retry 3 --retry-delay 2 -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" "" --unattended \
-    && git clone --depth 1 https://github.com/zsh-users/zsh-autosuggestions ${ZSH_CUSTOM:-/root/.oh-my-zsh/custom}/plugins/zsh-autosuggestions \
-    && git clone --depth 1 https://github.com/zsh-users/zsh-syntax-highlighting.git ${ZSH_CUSTOM:-/root/.oh-my-zsh/custom}/plugins/zsh-syntax-highlighting
-
-########################################################
-# PARALLEL STAGE 5: Gateway Builder (starts from base)
-########################################################
-# Builds sgl-model-gateway in isolation so Python-only changes
-# don't trigger a full Rust recompilation.
-FROM base AS gateway_builder
-
-ARG GITHUB_ARTIFACTORY
-ARG BRANCH_TYPE
-ARG SGL_VERSION
-ARG USE_LATEST_SGLANG
-
-WORKDIR /build
-
-# Copy ONLY the gateway source (not the full repo)
-COPY sgl-model-gateway /build/sgl-model-gateway
-
-# Install Rust, build gateway binary and Python bindings, then clean up Rust toolchain
-RUN --mount=type=cache,target=/root/.cache/uv \
-    curl --proto '=https' --tlsv1.2 --retry 3 --retry-delay 2 -sSf https://sh.rustup.rs | sh -s -- -y \
-    && export PATH="/root/.cargo/bin:${PATH}" \
-    && uv pip install maturin \
-    && cd /build/sgl-model-gateway/bindings/python \
-    && ulimit -n 65536 && maturin build --release --features vendored-openssl --out /build/gateway_wheels \
-    && cd /build/sgl-model-gateway \
-    && cargo build --release --bin sgl-model-gateway --features vendored-openssl \
-    && cp target/release/sgl-model-gateway /build/sgl-model-gateway-bin \
-    && rm -rf /root/.cargo /root/.rustup /build/sgl-model-gateway/target /build/sgl-model-gateway/bindings/python/target
+RUN curl --retry 3 --retry-delay 2 -fsSL \
+        "https://${GITHUB_RAW_ARTIFACTORY}/ohmyzsh/ohmyzsh/master/tools/install.sh" -o /tmp/install-ohmyzsh.sh \
+    && REMOTE="https://${GITHUB_ARTIFACTORY}/ohmyzsh/ohmyzsh.git" sh /tmp/install-ohmyzsh.sh --unattended \
+    && rm -f /tmp/install-ohmyzsh.sh \
+    && git clone --depth 1 "https://${GITHUB_ARTIFACTORY}/zsh-users/zsh-autosuggestions" ${ZSH_CUSTOM:-/root/.oh-my-zsh/custom}/plugins/zsh-autosuggestions \
+    && git clone --depth 1 "https://${GITHUB_ARTIFACTORY}/zsh-users/zsh-syntax-highlighting.git" ${ZSH_CUSTOM:-/root/.oh-my-zsh/custom}/plugins/zsh-syntax-highlighting
 
 ########################################################
 ########## Final Framework Image ######################
@@ -383,6 +387,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # Combines all artifacts from parallel builder stages
 #
 FROM torch_deps AS framework
+COPY --from=cmake_builder /opt/cmake /opt/cmake
+ENV PATH="/opt/cmake/bin:${PATH}"
 
 ARG BRANCH_TYPE
 ARG BUILD_TYPE
@@ -404,9 +410,9 @@ WORKDIR /sgl-workspace
 
 # Copy HPC-Ops wheel and install (empty on non-x86_64; kernels are sm90a-only)
 COPY --from=hpc_ops_builder /wheels /tmp/wheels/hpc-ops
-RUN --mount=type=cache,target=/root/.cache/uv \
+RUN --mount=type=cache,target=/root/.cache/pip \
     if ls /tmp/wheels/hpc-ops/*.whl >/dev/null 2>&1; then \
-        uv pip install --no-deps /tmp/wheels/hpc-ops/*.whl; \
+        python3 -m pip install --no-deps /tmp/wheels/hpc-ops/*.whl; \
     fi && rm -rf /tmp/wheels/hpc-ops
 
 # Copy flashinfer cubin (always) and jit-cache (if installed) packages
@@ -417,10 +423,6 @@ COPY --from=devtools_builder /tools/diff-so-fancy /usr/local/bin/
 COPY --from=devtools_builder /tools/clang-format /usr/local/bin/
 COPY --from=devtools_builder /tools/clangd /usr/local/bin/
 COPY --from=devtools_builder /tools/lib /usr/local/lib/
-COPY --from=devtools_builder /tools/cmake /usr/local/bin/
-COPY --from=devtools_builder /tools/ctest /usr/local/bin/
-COPY --from=devtools_builder /tools/cpack /usr/local/bin/
-COPY --from=devtools_builder /tools/share/cmake-3.31 /usr/local/share/cmake-3.31
 COPY --from=devtools_builder /tools/just /usr/local/bin/
 COPY --from=devtools_builder /root/.oh-my-zsh /root/.oh-my-zsh
 
@@ -468,26 +470,44 @@ RUN --mount=type=cache,target=/var/cache/apt,id=framework-apt \
 # =============================================================================
 
 # Install Mooncake
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install mooncake-transfer-engine-cuda13==${MOONCAKE_VERSION}
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python3 -m pip install mooncake-transfer-engine-cuda13==${MOONCAKE_VERSION} \
+        --index-url https://mirrors.pku.edu.cn/pypi/web/simple
 
-# Install MSCCL++ Python dependencies and package (builds extension via CMake through uv)
-RUN --mount=type=cache,target=/root/.cache/uv \
-    git clone --depth=1 --branch ${MSCCLPP_VERSION} https://${GITHUB_ARTIFACTORY}/microsoft/mscclpp.git /tmp/mscclpp \
+# Install MSCCL++ Python dependencies and package (builds extension via CMake through pip)
+RUN --mount=type=cache,target=/root/.cache/pip \
+    --mount=type=cache,target=/root/.cache/mscclpp_ccache,id=sglang-mscclpp-ccache,sharing=locked \
+    --mount=type=bind,source=docker/ant/mscclpp_ibverbs.py,target=/tmp/mscclpp_ibverbs.py \
+    export CCACHE_DIR=/root/.cache/mscclpp_ccache CCACHE_MAXSIZE=10G \
+        CCACHE_BASEDIR=/tmp/mscclpp CCACHE_COMPILERCHECK=content \
+    && mscclpp_ibverbs_args=$(python3 /tmp/mscclpp_ibverbs.py) \
+    # FetchContent and nanobind's submodule inherit these process-local rewrites.
+    # Keep the reference branches' mirrors without persisting global Git config.
+    && export GIT_CONFIG_COUNT=4 \
+        GIT_CONFIG_KEY_0=url.https://gitee.com/mirrors/dlpack.insteadOf \
+        GIT_CONFIG_VALUE_0=https://github.com/dmlc/dlpack \
+        GIT_CONFIG_KEY_1=url.https://gitee.com/mirrors/nlohmann-json.insteadOf \
+        GIT_CONFIG_VALUE_1=https://github.com/nlohmann/json \
+        GIT_CONFIG_KEY_2=url.https://gitee.com/staugust/nanobind.insteadOf \
+        GIT_CONFIG_VALUE_2=https://github.com/wjakob/nanobind \
+        GIT_CONFIG_KEY_3="url.https://${GITHUB_ARTIFACTORY}/Tessil/robin-map.insteadOf" \
+        GIT_CONFIG_VALUE_3=https://github.com/Tessil/robin-map \
+    && git clone --depth=1 --branch ${MSCCLPP_VERSION} https://${GITHUB_ARTIFACTORY}/microsoft/mscclpp.git /tmp/mscclpp \
     && case "${CUDA_VERSION}" in \
            13.*) \
-               CMAKE_ARGS="-DMSCCLPP_BYPASS_GPU_CHECK=ON -DMSCCLPP_USE_CUDA=ON -DMSCCLPP_GPU_ARCHS=80,90,100,100a,103,103a" \
-               uv pip install "/tmp/mscclpp[cuda13]"; \
+               CMAKE_ARGS="${mscclpp_ibverbs_args} -DMSCCLPP_BYPASS_GPU_CHECK=ON -DMSCCLPP_USE_CUDA=ON -DMSCCLPP_GPU_ARCHS=80,90,100,100a,103,103a -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache" \
+               python3 -m pip install "/tmp/mscclpp[cuda13]"; \
                ;; \
            *) \
                echo "Unsupported CUDA version for MSCCL++: ${CUDA_VERSION}" && exit 1; \
                ;; \
        esac \
+    && (ccache -s || true) \
     && rm -rf /tmp/mscclpp
 
 # Install essential Python packages (use constraints to prevent conflicts)
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install -c /sgl-workspace/constraints.txt \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python3 -m pip install -v -c /sgl-workspace/constraints.txt \
     datamodel_code_generator \
     pre-commit \
     pytest \
@@ -507,20 +527,20 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 # DeepEP needs SGL_NCCL_VERSION at runtime even if torch pins another version;
 # install it after the constrained dependency solve so the solve cannot revert it.
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install --reinstall --no-deps \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python3 -m pip install --force-reinstall --no-deps \
         "nvidia-nccl-cu13==${SGL_NCCL_VERSION}"
 
 # The `nixl` stub package is needed (it owns the `nixl` import path) but
 # unconditionally requires nixl-cu12, so install it with --no-deps and pair it
 # with the nixl-cu13 binary to avoid shipping wrong-CUDA libs.
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install nixl nixl-cu13 --no-deps \
-    && uv pip install "cuda-python>=13,<14"
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python3 -m pip install nixl nixl-cu13 --no-deps \
+    && python3 -m pip install "cuda-python>=13,<14"
 
 # Install the latest available AI Dynamo prerelease from NVIDIA's package index.
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install --prerelease=allow --index-strategy unsafe-best-match \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python3 -m pip install --pre \
         --extra-index-url https://pypi.nvidia.com/ ai-dynamo
 
 # Add yank script
@@ -542,8 +562,8 @@ COPY docker/configs/.zshrc /root/.zshrc
 # libsqlite3-0:    CVE-2025-{6965,7709}
 # libtasn1-6:      CVE-2025-13151
 # dpkg:            CVE-2025-6297
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install --upgrade "urllib3>=2.6.3" "pillow>=12.1.1"
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python3 -m pip install --upgrade "urllib3>=2.6.3" "pillow>=12.1.1"
 RUN --mount=type=cache,target=/var/cache/apt,id=framework-apt \
     apt-get update && apt-get install -y --only-upgrade \
     binutils binutils-common binutils-x86-64-linux-gnu libbinutils \
@@ -555,7 +575,7 @@ RUN --mount=type=cache,target=/var/cache/apt,id=framework-apt \
     && rm -rf /var/lib/apt/lists/*
 
 # =============================================================================
-# Copy sglang source and do editable install (LAST for better caching)
+# Copy sglang source and install the engine (LAST for better caching)
 # =============================================================================
 
 # Copy local source if building from local
@@ -576,20 +596,40 @@ COPY --from=local_src /src /tmp/local_src
 RUN if [ "$BRANCH_TYPE" = "local" ]; then \
         cp -r /tmp/local_src /sgl-workspace/sglang; \
     elif [ "$USE_LATEST_SGLANG" = "1" ]; then \
-        git clone --depth=1 https://github.com/sgl-project/sglang.git /sgl-workspace/sglang; \
+        git clone --depth=1 "https://${GITHUB_ARTIFACTORY}/sgl-project/sglang.git" /sgl-workspace/sglang; \
     elif [ -z "$SGL_VERSION" ]; then \
         echo "ERROR: SGL_VERSION must be set when USE_LATEST_SGLANG=0 and BRANCH_TYPE!=local" && exit 1; \
     else \
-        git clone --depth=1 --branch v${SGL_VERSION} https://github.com/sgl-project/sglang.git /sgl-workspace/sglang; \
+        git clone --depth=1 --branch v${SGL_VERSION} "https://${GITHUB_ARTIFACTORY}/sgl-project/sglang.git" /sgl-workspace/sglang; \
     fi \
+    && rm -rf /sgl-workspace/sglang/sgl-model-gateway \
     && rm -rf /tmp/local_src
 
-# Editable install (fast - dependencies already installed via constraints)
+# Match the public branch: use its prebuilt router instead of building gateway.
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python3 -m pip install --no-deps \
+        https://artifacts.antgroup-inc.cn/t/MAIN_SITE/artifact/repositories/simple-dev/sglang-router/sglang_router-0.1.9-py3-none-any.whl
+
+# Install a supplied pure Python wheel directly; otherwise build an editable
+# Python package. Both paths disable all Rust extensions.
+ARG SGLANG_CURRENT_WHL
+ARG SGLANG_KERNEL_CURRENT_WHL
+ARG KERNELS_HF_ENDPOINT=https://huggingface.co
 # Clean up __pycache__/tests/pyc in same RUN to avoid writing ~28k files to layer
-RUN --mount=type=cache,target=/root/.cache/uv \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    --mount=type=bind,source=.,target=/tmp/build_repo \
     cd /sgl-workspace/sglang \
-    && uv pip install --no-deps -e "python[${BUILD_TYPE}]" \
-    && kernels lock python \
+    && if [ -z "${SGLANG_CURRENT_WHL}" ]; then \
+        python3 -m pip install --no-deps -e "python[${BUILD_TYPE}]"; \
+    fi \
+    && if [ -n "${SGLANG_CURRENT_WHL}${SGLANG_KERNEL_CURRENT_WHL}" ]; then \
+        SGLANG_WHL_URL="${SGLANG_CURRENT_WHL}" \
+        SGLANG_KERNEL_WHL_URL="${SGLANG_KERNEL_CURRENT_WHL}" \
+        python /tmp/build_repo/docker/ant/install_wheels.py; \
+    fi \
+    && (HF_ENDPOINT="${KERNELS_HF_ENDPOINT}" kernels lock python \
+        || { [ "${KERNELS_HF_ENDPOINT}" != "https://huggingface.co" ] \
+            && HF_ENDPOINT=https://huggingface.co kernels lock python; }) \
     && ( success=0; \
          # aarch64: kernels-community/sgl-flash-attn3 ships no arm variants; JIT-compile at runtime.
          # Remove this branch once arm cubins are published upstream.
@@ -598,8 +638,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
              success=1; \
          else \
              for i in 1 2 3; do \
+                 endpoint="${KERNELS_HF_ENDPOINT}"; \
+                 if [ "$i" = "3" ]; then endpoint=https://huggingface.co; fi; \
                  echo "Attempt $i/3: downloading sgl-kernel cubins..." && \
-                 kernels download python && \
+                 HF_ENDPOINT="${endpoint}" kernels download python && \
                  success=1 && break; \
                  echo "sgl-kernel cubin download failed, retrying in 30s..." && sleep 30; \
              done; \
@@ -619,15 +661,19 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 ENV SGLANG_RUST_BUILD_MODE=never
 
 
-# Install pre-built gateway artifacts from parallel builder
-COPY --from=gateway_builder /build/sgl-model-gateway-bin /opt/sglang/bin/sgl-model-gateway
-COPY --from=gateway_builder /build/gateway_wheels /tmp/gateway_wheels
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install --reinstall /tmp/gateway_wheels/*.whl \
-    && rm -rf /tmp/gateway_wheels
-
 # Set workspace directory
 WORKDIR /sgl-workspace/sglang
+
+ARG RUNTIME_VERSION
+ARG RUNTIME_LLM_VERSION
+RUN --mount=type=bind,source=docker/ant/install_runtime.sh,target=/tmp/install_ant_runtime.sh \
+    --mount=type=bind,source=docker/ant/update_cuda_compat.sh,target=/tmp/ant_cuda_compat.sh \
+    bash /tmp/install_ant_runtime.sh
+
+ENV CPLUS_INCLUDE_PATH=/usr/local/cuda/include/cccl:/usr/local/cuda/include${CPLUS_INCLUDE_PATH:+:${CPLUS_INCLUDE_PATH}} \
+    C_INCLUDE_PATH=/usr/local/cuda/include/cccl:/usr/local/cuda/include${C_INCLUDE_PATH:+:${C_INCLUDE_PATH}} \
+    CURL_CA_BUNDLE=/etc/ssl/certs/ca-bundle.crt \
+    REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-bundle.crt
 
 # Keep build provenance at the end so metadata changes do not invalidate build layers.
 ARG SGLANG_BUILD_COMMIT=unknown
@@ -662,17 +708,34 @@ LABEL org.opencontainers.image.source="https://github.com/sgl-project/sglang" \
 # - Ready-to-run inference server environment
 #
 # Note: Uses devel base for complete NVCC toolchain required by DeepGEMM JIT
-FROM nvidia/cuda:${CUDA_VERSION}-cudnn-devel-ubuntu24.04 AS runtime
+FROM ${RUNTIME_BASE_IMAGE} AS runtime
 
 ARG CUDA_VERSION
 ARG TARGETARCH
 ARG GDRCOPY_VERSION=2.5.1
 ARG PYTHON_VERSION
+ARG INSTALL_ANT_RUNTIME=0
+ARG UBUNTU_MIRROR
+ARG PIP_DEFAULT_INDEX
+
+RUN if [ "${INSTALL_ANT_RUNTIME}" = "1" ] && [ -f /etc/pip/constraint.txt ]; then \
+        : > /etc/pip/constraint.txt; \
+    fi \
+    && if [ -n "${UBUNTU_MIRROR}" ]; then \
+        for source in /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources; do \
+            if [ -f "$source" ]; then \
+                sed -i -E "s|https?://[^ ]*archive.ubuntu.com|$UBUNTU_MIRROR|g; s|https?://security.ubuntu.com|$UBUNTU_MIRROR|g" "$source"; \
+            fi; \
+        done; \
+    fi
 
 ENV DEBIAN_FRONTEND=noninteractive \
     CUDA_HOME=/usr/local/cuda \
     GDRCOPY_HOME=/usr/src/gdrdrv-${GDRCOPY_VERSION}/ \
-    SGLANG_RUST_BUILD_MODE=never
+    SGLANG_BUILD_RUST_EXTS=none \
+    SGLANG_RUST_BUILD_MODE=never \
+    SGLANG_UNIFIED_RADIX_TREE_CORE_BACKEND=python \
+    ENGINE_TYPE=sglang
 
 # Add GKE default lib and bin locations + CUDA compiler paths for FlashInfer JIT
 ENV PATH="${PATH}:/usr/local/nvidia/bin:/usr/local/cuda/bin:/usr/local/cuda/nvvm/bin" \
@@ -691,6 +754,7 @@ RUN --mount=type=cache,target=/var/cache/apt,id=runtime-apt \
     # Runtime libraries
     libopenmpi3 \
     libnuma1 \
+    numactl \
     libibverbs1 \
     libibumad3 \
     librdmacm1 \
@@ -764,11 +828,12 @@ RUN --mount=type=cache,target=/var/cache/apt,id=runtime-apt \
 COPY --from=framework_final /opt/sglang/lib/python3.12/site-packages /opt/sglang/lib/python3.12/site-packages
 COPY --from=framework_final /opt/sglang/bin/pip* /opt/sglang/bin/
 
+# Keep native CMake and its share/modules together; no system-Python wrapper.
+COPY --from=cmake_builder /opt/cmake /opt/cmake
+ENV PATH="/opt/cmake/bin:${PATH}"
+
 # Copy SGLang workspace
 COPY --from=framework_final /sgl-workspace /sgl-workspace
-
-# Copy sgl-model-gateway binary
-COPY --from=framework_final /opt/sglang/bin/sgl-model-gateway /opt/sglang/bin/sgl-model-gateway
 
 # Copy sglang binary
 COPY --from=framework_final /opt/sglang/bin/sglang /opt/sglang/bin/sglang
@@ -790,6 +855,20 @@ RUN ln -sf /usr/lib/$(uname -m)-linux-gnu/libmlx5.so.1 /usr/lib/$(uname -m)-linu
     && ldconfig
 
 WORKDIR /sgl-workspace/sglang
+
+# Python packages (including router 0.1.9 and wheel overlays) were
+# copied from framework_final. Install the non-Python internal runtime assets
+# here as well.
+ARG RUNTIME_VERSION
+ARG RUNTIME_LLM_VERSION
+RUN --mount=type=bind,source=docker/ant/install_runtime.sh,target=/tmp/install_ant_runtime.sh \
+    --mount=type=bind,source=docker/ant/update_cuda_compat.sh,target=/tmp/ant_cuda_compat.sh \
+    bash /tmp/install_ant_runtime.sh
+
+ENV CPLUS_INCLUDE_PATH=/usr/local/cuda/include/cccl:/usr/local/cuda/include${CPLUS_INCLUDE_PATH:+:${CPLUS_INCLUDE_PATH}} \
+    C_INCLUDE_PATH=/usr/local/cuda/include/cccl:/usr/local/cuda/include${C_INCLUDE_PATH:+:${C_INCLUDE_PATH}} \
+    CURL_CA_BUNDLE=/etc/ssl/certs/ca-bundle.crt \
+    REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-bundle.crt
 
 # Keep build provenance at the end so metadata changes do not invalidate build layers.
 ARG SGLANG_BUILD_COMMIT=unknown

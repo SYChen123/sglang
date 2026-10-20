@@ -1,0 +1,166 @@
+ARG BASE_TRAIN_IMAGE
+
+FROM ${BASE_TRAIN_IMAGE}
+LABEL authors="moyun.zty"
+
+WORKDIR /sgl-workspace
+
+
+RUN yum install -y libnl3 libnl3-devel mesa-libGL numactl && yum clean all
+RUN wget "https://gosspublic.alicdn.com/ossutil/v2/2.1.1/ossutil-2.1.1-linux-amd64.zip" && \
+    unzip -o ossutil-2.1.1-linux-amd64.zip -d /usr/local/ && \
+    chmod +x /usr/local/ossutil-2.1.1-linux-amd64/ossutil && \
+    ln -sf /usr/local/ossutil-2.1.1-linux-amd64/ossutil /usr/local/bin/ossutil && \
+    rm -vf ossutil-2.1.1-linux-amd64.zip
+
+
+COPY ./docker/ant/.xccl_env.sh /root/.xccl_env.sh
+COPY ./docker/ant/.bashrc /root/.bashrc
+#RUN echo -e '\n#初始化XCCL相关网络环境变量\nsource /root/.xccl_env.sh\n' >> /root/.bashrc
+
+# 更新rdma-core版本，支持torch2.9.1
+RUN rpm -e nic-libs-mellanox-rdma && \
+    yum install -y pciutils && \
+    wget "https://antsys-moyun-zty.oss-cn-wulanchabu.aliyuncs.com/ant-deep-ep/rdma-core-2504-mayi.tar.gz" && \
+    tar  --no-same-owner -zxf rdma-core-2504-mayi.tar.gz && \
+    cd rdma-core-2504-mayi && \
+    ls -alh && \
+    bash check-installed.sh && \
+    bash install.sh
+
+# 安装nvshmem3, 不安装，以免deepep出错
+# RUN yum install -y libnvshmem3-cuda-12 libnvshmem3-devel-cuda-12 libnvshmem3-static-cuda-12 && yum clean all
+
+RUN python3 -m pip install --upgrade pip --no-cache-dir && pip install -U setuptools
+
+# 单独处理vllm的依赖包
+RUN pip3 install --no-cache-dir vllm==0.18.0
+
+# 安装运行sglang依赖的包
+RUN pip3 install --no-cache-dir torch==2.9.1 torchao==0.9.0 torchaudio==2.9.1 torchvision==0.24.1
+
+# 安装flash-attn 2.8.3，配合sglang升级transformers 5.x
+ARG FLASH_ATTN_283_WHL_URL='http://dmsint.cn-hangzhou.alipay.aliyun-inc.com/noao/yuhong.gyh/sglang_torch291/flash_attn-2.8.3-cp310-cp310-linux_x86_64.whl'
+RUN pip3 install --no-cache-dir ${FLASH_ATTN_283_WHL_URL}
+
+# for torch compile remote cache: https://yuque.antfin.com/deepxpu/uiwv6l/rtifd09662zz2u5k
+RUN pip3 install --no-cache-dir redis
+
+# 安装checkpoint-engine
+RUN pip3 install --no-cache-dir --force-reinstall --no-deps checkpoint-engine==0.1.3
+RUN pip3 install --no-cache-dir --force-reinstall --no-deps loguru==0.7.3
+
+# 这些包会在安装sglang[all]的时候，作为deps装上正确版本，不需要提前安装
+#RUN pip3 install --no-cache-dir transformers openai py-spy setproctitle
+#RUN pip3 install --no-cache-dir cuda-bindings==12.9.0 cuda-python==12.9.0 uvloop compressed_tensors msgspec einops partial_json_parser pynvml
+#RUN pip3 install --no-cache-dir torchao xgrammar==0.1.19
+#RUN pip3 install --no-cache-dir orjson uvicorn fastapi zmq dill python-multipart concurrent_log_handler prometheus_client aiter amdsmi anthropic bert_score bitsandbytes boto3 concurrent_log_handler opencv-python-headless datasets decord gemlite gguf guidance hf_transfer human_eval intel_extension_for_pytorch interegular litellm llguidance modelscope nixl nvtx other outlines outlines_core pandas peft prometheus_client pytest ray redis runai_model_streamer scipy sentence_transformers soundfile timm torch_memory_saver vector_quantize_pytorch vertexai vllm vocos
+#RUN pip3 install --no-cache-dir 'http://antsys-sigmatest.cn-heyuan-alipay-office.oss-alipay.aliyuncs.com/tmp/sglang/flashinfer_python-0.2.5%2Bcu126torch2.6-cp38-abi3-linux_x86_64.whl'
+
+# 编译安装deep-gemm, 不再需要安装deepgemm， sgl-kernel whl包中已经包含了
+# ARG DEEPGEMM_WHL_URL='https://artifacts.antgroup-inc.cn/artifact/repositories/simple-dev/deep-gemm/deep_gemm-1.0.0+e2d6a10-py3-none-any.whl'
+# RUN pip3 install --force-reinstall --no-cache-dir ${DEEPGEMM_WHL_URL}
+
+# 重新安装deep-gemm之后，需要重装下sgl_kernel
+ARG SGL_KERNEL_WHL_URL
+ARG SGLANG_WHL_URL
+RUN echo ${SGL_KERNEL_WHL_URL} " "  ${SGLANG_WHL_URL}
+
+
+# 1. 删除atorch相关组件，atorch, atorch-addon依赖的torch版本不是2.7.1， 安装sglang时会冲突
+# 2. 安装sglang[all]， 安装sglang和依赖包
+# 3. 无论base镜像中是否存在sglang包，强制重新安装sglang包
+# 4. 清理pip cache，减少最终镜像大小
+RUN pip3 uninstall -y atorch atorch-addon && \
+    pip3 install --no-cache-dir --no-build-isolation "sglang[all] @ ${SGLANG_WHL_URL}" --extra-index-url http://mirrors.cloud.aliyuncs.com/pypi/simple/  --trusted-host mirrors.cloud.aliyuncs.com && \
+    pip3 install --no-cache-dir --force-reinstall --no-deps "sglang[all] @ ${SGLANG_WHL_URL}" && \
+    rm -rf /root/.cache/pip
+
+# 同上， 强制重新安装sgl-kernel
+RUN pip3 install --no-cache-dir --force-reinstall --no-deps ${SGL_KERNEL_WHL_URL}
+
+# torch 2.9.1 和 cudnn有兼容问题，见https://github.com/sgl-project/sglang/blob/372507649d43d50dc8d109eaeafa622f980ee473/python/sglang/srt/server_args.py#L4534
+# 升级 nvidia-cudnn-cu12==9.16.0.29
+
+RUN bash -c 'torch_version=$(pip show torch 2>/dev/null | grep "^Version:" | cut -d" " -f2);if [ "${torch_version}" ==  "2.9.1" ]; then pip install nvidia-cudnn-cu12==9.16.0.29; fi'
+
+# 安装bugfix版本的decord2，必须在numpy降级前，否则会冲突
+ARG DECORD2_WHL_URL='http://dmsint.cn-hangzhou.alipay.aliyun-inc.com/noao/yuhong.gyh/decord2_fix/decord2-2.1.0-cp310-cp310-manylinux_2_28_x86_64.whl'
+RUN pip3 uninstall -y decord2; pip3 install --force-reinstall --no-cache-dir ${DECORD2_WHL_URL}
+
+# sglang安装时，numpy会升级为2.x， 重新降级为1.26.4
+RUN pip3 install --no-cache-dir --force-reinstall --no-deps numpy==1.26.4
+
+# 适配torch2.9.1，升级对应的nv库
+RUN pip3 install nvidia-nccl-cu12==2.28.3 --force-reinstall --no-deps
+RUN pip3 install nvidia-cudnn-cu12==9.16.0.29 --force-reinstall --no-deps
+RUN pip3 install nvidia-nvshmem-cu12==3.4.5 --force-reinstall --no-deps
+
+# TransferEngine安装
+ARG TRANSFER_ENGINE_WHL_URL='https://artifacts.antgroup-inc.cn/artifact/repositories/simple-dev/ant-mooncake-transfer-engine/ant_mooncake_transfer_engine-0.3.4.post2-cp310-cp310-manylinux_2_17_x86_64.manylinux_2_35_x86_64.whl#sha256=519e4bb382be5a750c87ef93af66aa46606500f6832f946800d52b0786cf50d1'
+RUN pip3 uninstall -y mooncake-transfer-engine; pip3 install --force-reinstall --no-cache-dir ${TRANSFER_ENGINE_WHL_URL}
+COPY ./docker/ant/h20-4nic-topo.json /etc/transfer-engine/h20-4nic-topo.json
+
+# Mooncake安装
+ARG KVPOOL_WHL_URL='https://artifacts.antgroup-inc.cn/artifact/repositories/simple-dev/ant-kvpool-store-only/ant_kvpool_store_only-0.3.3-cp310-cp310-manylinux_2_17_x86_64.manylinux_2_34_x86_64.manylinux_2_35_x86_64.whl'
+# kvpool https://aci.alipay.com/project/161500038/pipeline/498472167?tenant_path=alipay&jobId=1442191575
+# 安装kvpool, 不包括mooncake/engine.so
+RUN pip3 uninstall -y ant-kvpool ant-kvpool-store-only; pip3 install --no-cache-dir ${KVPOOL_WHL_URL}
+
+# 编译安装FlashMLA
+ARG FLASHMLA_WHL_URL='https://artifacts.antgroup-inc.cn/artifact/repositories/simple-dev/flash-mla/flash_mla-1.0.0+de6beec-cp310-cp310-linux_x86_64.whl'
+RUN pip3 install --force-reinstall --no-cache-dir ${FLASHMLA_WHL_URL}
+
+# 安装deepep https://yuque.antfin.com/xccl/vzhd9o/mii8pkz6qeqwdf2x
+ARG DEEPEP_WHL_URL='https://artifacts.antgroup-inc.cn/artifact/repositories/simple-dev/ant-deep-ep/ant_deep_ep-1.1.0+77d3b44-cp310-cp310-linux_x86_64.whl'
+RUN pip3 uninstall -y deep-ep ant_deep_ep; pip3 install --force-reinstall --no-cache-dir ${DEEPEP_WHL_URL}
+
+# For EPLB initialization
+COPY ./docker/ant/expert_workload.json /root/expert_workload.json
+
+# 安装deepgemm编译缓存
+RUN wget "http://dmsint.cn-hangzhou.alipay.aliyun-inc.com/noao/yuhong.gyh/deep_gemm_cache_common1216.tar" && \
+    tar -xPf deep_gemm_cache_common1216.tar && \
+    rm -rf deep_gemm_cache_common1216.tar
+
+# 安装flashinfer-jit-cache
+RUN wget "http://dmsint.cn-hangzhou.alipay.aliyun-inc.com/noao/yuhong.gyh/flashinfer_jit_cache/flashinfer_jit_cache_068_post1_cu128.tar" && \
+    tar -xf flashinfer_jit_cache_068_post1_cu128.tar && pip3 install flashinfer_jit_cache-0.6.8.post1+cu128-cp39-abi3-manylinux_2_28_x86_64.whl && \
+    rm -rf flashinfer_jit_cache_068_post1_cu128.tar flashinfer_jit_cache-0.6.8.post1+cu128-cp39-abi3-manylinux_2_28_x86_64.whl
+
+# checkpoint-engine
+RUN mkdir -p /root/checkpoint_engine
+COPY ./examples/checkpoint_engine/update.py /root/checkpoint_engine/update.py
+COPY ./docker/ant/start_checkpoint_engine.sh /root/checkpoint_engine/start_checkpoint_engine.sh
+
+# 配置环境变量，在gpu机器上启动容器时，无需在命令行中添加
+ENV NVIDIA_VISIBLE_DEVICES=all
+WORKDIR /root/
+
+# 安装x-runtime
+ARG RUNTIME_VERSION
+ARG RUNTIME_LLM_VERSION
+RUN rm -rf /home/admin/runtime/ && mkdir -p /home/admin/runtime/ && \
+    cd /home/admin/runtime/ && \
+    wget https://artifacts.antgroup-inc.cn/artifact/repositories/zark-common/serving_runtime/${RUNTIME_VERSION}/serving_runtime-${RUNTIME_VERSION}.tar -O serving_runtime-${RUNTIME_VERSION}.tar && \
+    tar xf serving_runtime-${RUNTIME_VERSION}.tar && \
+    wget https://artifacts.antgroup-inc.cn/artifact/repositories/zark-common/serving_runtime_llm/${RUNTIME_LLM_VERSION}/serving_runtime_llm-${RUNTIME_LLM_VERSION}.tar -O serving_runtime_llm-${RUNTIME_LLM_VERSION}.tar && \
+    tar xf serving_runtime_llm-${RUNTIME_LLM_VERSION}.tar
+
+RUN yum install -y gdb && \
+    pip install pystack-debugger py-spy concurrent_log_handler
+
+# support async model mount, refer: https://yuque.antfin.com/deepxpu/uiwv6l/ri1gufqzy4g8fdob
+ARG MODEL_MANAGER_VERSION="0.0.2"
+RUN pip3 install --no-cache-dir https://artifacts.antgroup-inc.cn/artifact/repositories/simple-dev/model-manager/model-manager-${MODEL_MANAGER_VERSION}.tar.gz
+
+# 安装modctl和aistudio-modelhub
+RUN rpm -ivh https://artifacts.antgroup-inc.cn/t/MAIN_SITE/artifact/repositories/ant_7_x86_64_current/modctl/modctl-0.1.2-linux-noarch.rpm
+RUN pip3 install --no-cache-dir aistudio-modelhub==0.0.0.6
+
+# 安装sglang-router
+RUN pip3 install https://artifacts.antgroup-inc.cn/t/MAIN_SITE/artifact/repositories/simple-dev/sglang-router/sglang_router-0.1.9-py3-none-any.whl
+
+ENV CURL_CA_BUNDLE=/etc/ssl/certs/ca-bundle.crt \
+    REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-bundle.crt \
+    ENGINE_TYPE=sglang

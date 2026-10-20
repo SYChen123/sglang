@@ -1,0 +1,65 @@
+FROM reg.docker.alibaba-inc.com/aii/aistudio:8900124-20250307163740
+
+ARG FLASHINFER_WHL_URL
+ARG SGL_KERNEL_WHL_URL
+ARG SGLANG_WHL_URL
+
+RUN tee /home/admin/docker_install.sh <<EOF
+
+set -e
+
+# 安装cuda12.4
+curl http://dmsint.cn-hangzhou.alipay.aliyun-inc.com/noao/yuhong.gyh/cuda/cuda-12.4.tar | tar -xvf - -C /usr/local
+rm -rf /usr/local/cuda
+pushd /usr/local/ && ln -s cuda-12.4 cuda && popd
+# 让/usr/local/cuda/compat作为软连接，可以被handle_cuda_compat.py删除掉。一般来说A卡需要compat，L卡和H卡不需要。
+pushd /usr/local/cuda/ && mv compat compat_backup && ln -s compat_backup compat && popd
+sed -i 's/base64\.encodestring/base64\.encodebytes/g' /opt/conda/lib/python3.10/site-packages/osscmd/oss_util.py
+
+pip install tokenizers==0.21.1
+
+pip uninstall -y torch torchvision torchaudio
+pip install torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0 xformers==0.0.29.post2
+pip install toml pytest setuptools_scm outlines_core openai==1.58.1
+pip install --upgrade jinja2
+find /usr -name libarchive.so.13 || echo "OK"
+rpm --rebuilddb && yum install -y libarchive
+find /usr -name libarchive.so.13
+rpm --rebuilddb && yum install -y gcc glibc-devel libcap-devel
+pip install python-prctl
+
+pip install decord && pip install torchao
+
+# FlashInfer安装
+pip install "${FLASHINFER_WHL_URL:?provide a wheel URL}"
+
+# sglang和sgl_kernel安装
+wget "${SGL_KERNEL_WHL_URL:?provide a wheel URL}" -O sgl_kernel-0.1.2.post1-cp39-abi3-linux_x86_64.whl
+wget "${SGLANG_WHL_URL:?provide a wheel URL}" -O sglang-0.4.6.post3-py3-none-any.whl
+pip install sgl_kernel-0.1.2.post1-cp39-abi3-linux_x86_64.whl
+pip install sglang-0.4.6.post3-py3-none-any.whl[all]
+
+#torch compile缓存
+wget "http://dmsint.cn-hangzhou.alipay.aliyun-inc.com/aistudio/temp/20250513/59fe566c0f7b41f6/inductor_root_cache.tar" -O inductor_root_cache.tar
+tar -xf inductor_root_cache.tar -C /home/admin/
+rm -rf inductor_root_cache.tar
+
+# 删除maya文件
+rm -rf /home/admin/maya_bin_cpu/
+rm -rf /home/admin/maya_bin_gpu/
+
+# 安装InfiniBand
+rpmdb -vv --rebuilddb && yum install -y libnl3-devel
+wget -q http://dmsint.cn-hangzhou.alipay.aliyun-inc.com/aistudio%2Fgpu%2Frdma-a100.tgz -O /tmp/rdma-a100.tgz
+tar -xvf /tmp/rdma-a100.tgz -C /tmp
+rpm -Uvh /tmp/rdma-a100/nic-libs-mellanox-rdma-5.2-2.x86_64.rpm
+rm -rf /tmp/rdma-a100.tgz /tmp/rdma-a100/
+
+# 处理不同卡需要不同的compat的情况。
+wget http://dmsint.cn-hangzhou.alipay.aliyun-inc.com/noao/vllm/handle_cuda_compat.py -O /home/admin/handle_cuda_compat.py
+echo "/opt/conda/bin/python /home/admin/handle_cuda_compat.py" >> /etc/bashrc
+
+EOF
+
+RUN cat /home/admin/docker_install.sh && bash /home/admin/docker_install.sh
+CMD ["/bin/bash"]

@@ -1,0 +1,4 @@
+# RunAI S3 -> boto3 -> botocore requires dateutil <3. Apply this during the
+# initial sglang[all] solve, before its versions become frozen constraints.
+# pandas 3.0.6 allows dateutil >=2.8.2; no pandas downgrade is required.
+python-dateutil<3

@@ -4,7 +4,8 @@
 # Unpack → patch WHEEL/METADATA → wheel pack (RECORD regenerated; no hand-editing).
 set -ex
 
-WHEEL_DIR="dist"
+# Accept an isolated output directory; existing callers still use dist/.
+WHEEL_DIR="${1:-dist}"
 
 detect_cuda_suffix() {
     if ls /usr/local/ 2>/dev/null | grep -q "13.0"; then
