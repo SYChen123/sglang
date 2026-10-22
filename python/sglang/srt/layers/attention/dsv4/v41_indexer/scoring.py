@@ -456,6 +456,16 @@ def prefill_requests(
     ratio = inputs.compress_ratio
     indexer = inputs.indexer
     req, pos = inputs.req_rows, inputs.positions
+    # A bounded CP tail can retain the encoder's BCG padding. Only its real
+    # request rows own queries or published candidates; reset all output rows.
+    inputs.reset_outputs()
+    if inputs.rows_per_request is not None:
+        real_rows = sum(inputs.rows_per_request)
+        pos = pos[:real_rows]
+        if req is not None:
+            req = req[:real_rows]
+    if pos.numel() == 0:
+        return
     if req is None:
         # CP query rows are rank-local and remain grouped by request.
         assert inputs.rows_per_request is not None
@@ -475,9 +485,8 @@ def prefill_requests(
             itertools.accumulate((s // ratio for s in inputs.seq_lens_cpu), initial=0),
         )
     )
-    inputs.reset_outputs()
-    q = indexer.queries(inputs.q_lora, inputs.freqs_cis[pos])
-    weights = indexer.head_weights(inputs.x)
+    q = indexer.queries(inputs.q_lora[: pos.numel()], inputs.freqs_cis[pos])
+    weights = indexer.head_weights(inputs.x[: pos.numel()])
     # A compressed position is visible once the query has passed its last token.
     compress_lens = (pos + 1) // ratio
     topk = indexer.index_topk

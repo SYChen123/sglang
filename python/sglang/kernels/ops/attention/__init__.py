@@ -842,3 +842,21 @@ register_kernel(
         ),
     )
 )
+
+register_kernel(
+    KernelSpec(
+        op="attention.reduce_head_scores",
+        backend=KernelBackend.TRITON,
+        target="sglang.kernels.ops.attention.dsv4.index_score_reduce:reduce_head_scores",
+        capabilities=frozenset({CapabilityRequirement.CUDA}),
+    )
+)
+
+register_kernel(
+    KernelSpec(
+        op="attention.candidate_scores",
+        backend=KernelBackend.TRITON,
+        target="sglang.kernels.ops.attention.dsv4.candidate_scores:candidate_scores",
+        capabilities=frozenset({CapabilityRequirement.CUDA}),
+    )
+)
