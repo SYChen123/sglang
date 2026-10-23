@@ -1,0 +1,456 @@
+# AIS second-stage build. The build context is the AIS bundle containing lib/.
+# Keep the completed CUDA/Torch/SGLang image; do not rebuild its Python or Conda.
+ARG BASE_IMAGE=reg.docker.alibaba-inc.com/sglang/deepep-base:6a619bf2-20261023234511
+FROM ${BASE_IMAGE} AS ais
+
+USER root
+WORKDIR /root
+SHELL ["/bin/bash", "-e", "-o", "pipefail", "-c"]
+
+ARG APT_MIRROR=http://mirrors.aliyun.com
+ARG PIP_INDEX=https://pypi.antfin-inc.com/simple/
+ARG NPM_REGISTRY=https://registry.antgroup-inc.cn/
+ARG AIS_UBUNTU_URL=http://dmsint.cn-hangzhou.alipay.aliyun-inc.com/aistudio/image/ubuntu/lib_ubuntu.tar
+# Reviewed Ubuntu bundle; updating it requires reviewing its scripts again.
+ARG AIS_UBUNTU_SHA256=5a95b4649904eb3dba32997c7b0d187c9c1897b4ada0f4f461077dd35c151e50
+ARG LOCALTIME=Asia/Shanghai
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    LANGUAGE=zh_CN:en \
+    TZ=${LOCALTIME} \
+    SHELL=/bin/bash \
+    BASH_ENV=/dev/null
+
+# Support both Ubuntu sources.list and deb822 ubuntu.sources. Preserve suites
+# and the existing NVIDIA/RDMA repositories; do not perform a blanket upgrade.
+RUN <<'BASH'
+. /etc/os-release
+test "$ID" = ubuntu
+test -x /opt/sglang/bin/python3
+# Record the engine before apt or any platform installer can modify the image.
+/opt/sglang/bin/python3 - <<'PY'
+import importlib.metadata as metadata
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+assert sys.version_info[:2] == (3, 12), 'The engine must use Python 3.12'
+versions = {dist.metadata['Name']: dist.version for dist in metadata.distributions()
+            if dist.metadata['Name']}
+root = Path('/opt/ais-build')
+root.mkdir(exist_ok=True)
+(root / 'engine-versions.json').write_text(json.dumps(versions, sort_keys=True))
+(root / 'engine-constraints.txt').write_text(''.join(
+    f'{name}=={version}\n' for name, version in sorted(versions.items())))
+origins = {}
+for name in ('sglang', 'torch', 'sgl_kernel', 'flashinfer', 'pydantic'):
+    spec = importlib.util.find_spec(name)
+    if spec is not None:
+        origins[name] = spec.origin
+(root / 'engine-imports.json').write_text(json.dumps({'path': sys.path, 'origins': origins}))
+check = subprocess.run([sys.executable, '-m', 'pip', 'check'], capture_output=True, text=True)
+if check.returncode not in (0, 1):
+    raise RuntimeError('Cannot inspect base engine dependencies: ' + check.stderr)
+issues = check.stdout.splitlines() if check.returncode else []
+(root / 'engine-pip-check.json').write_text(json.dumps(issues))
+packages = subprocess.check_output(
+    ['dpkg-query', '-W', '-f=${binary:Package}\t${Version}\n'], text=True)
+prefixes = ('cuda-', 'libcuda', 'libcud', 'libnccl', 'nvidia-', 'libnvidia-',
+            'libibverbs', 'libmlx', 'ibverbs-', 'rdma-core', 'librdmacm',
+            'libnuma', 'gdrcopy', 'libgdrapi', 'gdrdrv', 'libfabric')
+native = dict(line.split('\t', 1) for line in packages.splitlines()
+              if line.startswith(prefixes))
+(root / 'engine-native.json').write_text(json.dumps(native))
+PY
+if [ -n "$APT_MIRROR" ]; then
+    for source in /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources; do
+        if [ -f "$source" ]; then
+            sed -i -E "s|https?://[^ ]*archive.ubuntu.com|${APT_MIRROR%/}|g; s|https?://security.ubuntu.com|${APT_MIRROR%/}|g" "$source"
+        fi
+    done
+fi
+apt-get update
+apt-get install -y --no-install-recommends \
+    apt-utils ca-certificates curl wget sudo software-properties-common \
+    locales tzdata nodejs npm
+test -f "/usr/share/zoneinfo/$TZ"
+ln -sfn "/usr/share/zoneinfo/$TZ" /etc/localtime
+locale-gen en_US.UTF-8 zh_CN.UTF-8
+node --version
+npm --version
+rm -rf /var/lib/apt/lists/*
+BASH
+
+COPY lib/ /root/builder/
+
+RUN <<'BASH'
+curl --fail --location --retry 3 --retry-delay 2 \
+    --connect-timeout 15 --max-time 180 \
+    "$AIS_UBUNTU_URL" -o /tmp/lib_ubuntu.tar
+printf '%s  %s\n' "$AIS_UBUNTU_SHA256" /tmp/lib_ubuntu.tar | sha256sum --check --strict -
+/opt/sglang/bin/python3 - <<'PY'
+from pathlib import PurePosixPath
+import tarfile
+
+with tarfile.open('/tmp/lib_ubuntu.tar', 'r:*') as archive:
+    members = [member for member in archive.getmembers()
+               if not PurePosixPath(member.name).name.startswith('._')]
+    for member in members:
+        path = PurePosixPath(member.name)
+        if (path.is_absolute() or not path.parts or path.parts[0] != 'lib_ubuntu'
+                or '..' in path.parts or not (member.isfile() or member.isdir())):
+            raise ValueError('AIS archive must contain only regular files/directories in lib_ubuntu/')
+    archive.extractall('/root/builder', members=members, filter='data')
+PY
+rm /tmp/lib_ubuntu.tar
+test -d /root/builder/pai-extension
+if [ ! -s /root/builder/config/nginx.conf ]; then
+    printf '[ais] Missing or empty platform nginx config: /root/builder/config/nginx.conf\n' >&2
+    exit 1
+fi
+test -f /root/builder/script/install-dumb-init.sh
+test -f /root/builder/lib_ubuntu/matplot/SimHei.ttf
+
+# /opt/conda is the engine's existing compatibility path. Leave it intact.
+# Use the same Python 3.12 interpreter in a separate, non-inheriting AIS venv.
+/opt/sglang/bin/python3 -m venv /opt/aistudio
+BASH
+
+# During installation, retain the engine default until its checks are complete.
+# These shims scope AIS commands and the SGLang launcher to their own environments.
+# The platform dumb-init installer uses /init-bin, outside the base image PATH.
+ENV PATH="/opt/aistudio-shims:/init-bin:${PATH}" \
+    NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-bundle.crt
+
+# Keep the platform dumb-init binary and its /init-bin launch path. Install the
+# reviewed Ubuntu third-common package list directly as root, without sudo
+# dropping DEBIAN_FRONTEND or hiding which install/configuration step failed.
+RUN <<'BASH'
+ais_step='prepare platform startup assets'
+trap 'ais_status=$?; printf "[ais] FAILED: %s (exit %s)\n" "$ais_step" "$ais_status" >&2; exit "$ais_status"' ERR
+# Keep Python subprocesses of platform/npm installers out of the engine too.
+unset PYTHONHOME PYTHONPATH PIP_TARGET PIP_PREFIX PIP_USER PIP_CONSTRAINT UV_CONSTRAINT
+export PATH="/opt/aistudio/bin:$PATH" VIRTUAL_ENV=/opt/aistudio
+export PIP_CONFIG_FILE=/dev/null PIP_INDEX_URL="$PIP_INDEX"
+rm -rf /pai-extension
+mv /root/builder/pai-extension /pai-extension
+chmod -R 777 /pai-extension
+ais_step='install platform dumb-init'
+printf '[ais] %s\n' "$ais_step"
+bash -e /root/builder/script/install-dumb-init.sh
+ais_step='verify platform dumb-init'
+printf '[ais] %s\n' "$ais_step"
+if ! dumb_init=$(command -v dumb-init); then
+    printf '[ais] dumb-init not found; expected /init-bin/dumb-init or an executable on PATH\n' >&2
+    exit 1
+fi
+printf '[ais] dumb-init: %s\n' "$dumb_init"
+"$dumb_init" --version
+
+ais_step='install Ubuntu runtime packages'
+printf '[ais] %s\n' "$ais_step"
+apt-get update
+apt-get install -y --no-install-recommends openssl libsecret-1-dev gdb nfs-common nginx
+ais_step='install platform nginx config'
+printf '[ais] %s\n' "$ais_step"
+install -m 644 /root/builder/config/nginx.conf /etc/nginx/nginx.conf
+test -s /etc/nginx/nginx.conf
+nginx -v
+ais_step='install AIS bootstrap'
+printf '[ais] %s\n' "$ais_step"
+npm config set registry "$NPM_REGISTRY"
+npm install --global @alipay/aistudio-bootstrap
+npm list --global @alipay/aistudio-bootstrap --depth=0
+ais_step='clean apt lists'
+rm -rf /var/lib/apt/lists/*
+BASH
+
+# Translate the Ubuntu SDK/Notebook installers into one dependency solve.
+# Their pandas==1.0.0, old Notebook pins and TensorFlow/ALPS add-ons
+# target older Python stacks. They are not required for this SGLang image.
+# All AIS packages, including their transitive dependencies, stay in this venv.
+RUN --mount=type=cache,target=/root/.cache/pip <<'BASH'
+# Do not inherit any base/user target or constraint that could redirect pip.
+unset PYTHONHOME PYTHONPATH PIP_TARGET PIP_PREFIX PIP_USER PIP_CONSTRAINT UV_CONSTRAINT
+export PIP_CONFIG_FILE=/dev/null PIP_INDEX_URL="$PIP_INDEX"
+printf '%s' "$PIP_INDEX" > /opt/ais-build/ais-pip-index.txt
+/opt/aistudio/bin/python3 -I -m pip install --upgrade pip
+/opt/aistudio/bin/python3 -I -m pip install \
+    wfbuilder aii-pypai aistudio-notebook aistudio-analyzer aistudio-serving \
+    virtualenv ant-couler couler-core pyodps oss2 \
+    aistudio-common aistudio-odps \
+    aistudio-modelhub==0.0.0.6 'setuptools>=77.0.3,<82' \
+    libro-server jupyter-server nbconvert notebook ipykernel ipython matplotlib \
+    'Jinja2>=3.1.4' 'MarkupSafe>=2.0.1'
+/opt/aistudio/bin/python3 -I -m pip check
+
+test -d /root/builder/theia-ide/.aistudio
+mkdir -p /root/.aistudio
+cp -a /root/builder/theia-ide/.aistudio/. /root/.aistudio/
+if [ -d /root/builder/theia-ide/.theia ]; then
+    mkdir -p /root/.theia
+    cp -a /root/builder/theia-ide/.theia/. /root/.theia/
+    if [ -f /root/.theia/settings.json ]; then
+        sed -i 's|/root/miniconda3/bin/python|/opt/aistudio/bin/python|g' /root/.theia/settings.json
+    fi
+fi
+printf '\nexport npm_config_user=root\n' >> /root/.bashrc
+mkdir -p /root/.node_lsp_root
+PATH="/opt/aistudio/bin:$PATH" VIRTUAL_ENV=/opt/aistudio \
+    npm install --prefix /root/.node_lsp_root @difizen/libro-analyzer
+
+# The Ubuntu font installer is safe to reuse when its python/pip are scoped.
+PATH="/opt/aistudio/bin:$PATH" VIRTUAL_ENV=/opt/aistudio \
+    bash -e /root/builder/lib_ubuntu/matplot/installer.sh
+
+mkdir -p /root/.jupyter
+/opt/aistudio/bin/ipython profile create
+/opt/aistudio/bin/python3 -m ipykernel install --prefix=/usr/local --name=aistudio --display-name='AIS (Python 3.12)'
+profile=$(/opt/aistudio/bin/ipython locate profile)
+public_path=$(/opt/aistudio/bin/aistudio_notebook_public_path)
+printf '%s' "$public_path" > /opt/ais-build/ais-public-path.txt
+printf 'export IPYTHON_PROFILE_PATH=%q\n' "$profile" > /root/.jupyterrc
+printf 'export PYTHONPATH=%q${PYTHONPATH:+:$PYTHONPATH}\n' "$public_path" >> /root/.jupyterrc
+# Do not source AIS's PYTHONPATH from the engine's .bashrc or BASH_ENV.
+mkdir -p "$profile/startup" /root/.local/share/jupyter/ime
+/opt/aistudio/bin/python3 -I -m pip freeze > /opt/ais-build/ais-requirements.txt
+BASH
+
+# Register a real engine kernel so Notebook cells can import SGLang directly.
+# Add kernel dependencies under exact constraints for every original engine
+# distribution; an incompatible requirement must fail instead of changing them.
+RUN --mount=type=cache,target=/root/.cache/pip <<'BASH'
+unset PYTHONHOME PYTHONPATH PIP_TARGET PIP_PREFIX PIP_USER PIP_CONSTRAINT UV_CONSTRAINT
+export PIP_CONFIG_FILE=/dev/null PIP_INDEX_URL="$PIP_INDEX"
+/opt/sglang/bin/python3 -I -m pip install \
+    --constraint /opt/ais-build/engine-constraints.txt 'ipykernel>=6.29'
+/opt/sglang/bin/python3 -I -m ipykernel install --prefix=/usr/local \
+    --name=sglang --display-name='SGLang (Python 3.12)'
+BASH
+
+# Scope AIS console commands and both Notebook kernels to their own environments,
+# including python children they spawn.
+RUN <<'BASH'
+mkdir -p /opt/ais-tools /opt/aistudio-shims
+cat > /opt/ais-tools/dispatch.py <<'PY'
+import json
+import os
+from pathlib import Path
+import sys
+
+mode, *command = sys.argv[1:]
+if mode not in ('ais', 'engine') or not command:
+    raise SystemExit('usage: dispatch.py ais|engine COMMAND [ARG...]')
+env = os.environ.copy()
+env.pop('PYTHONHOME', None)
+env['BASH_ENV'] = '/dev/null'
+env['PYTHONNOUSERSITE'] = '1'
+public = Path('/opt/ais-build/ais-public-path.txt').read_text().strip()
+public_paths = tuple(part for part in public.split(os.pathsep) if part)
+
+def inside(path, root):
+    return bool(root) and (path == root or path.startswith(root.rstrip('/') + '/'))
+
+def clean_path(value, roots):
+    return os.pathsep.join(part for part in value.split(os.pathsep)
+                           if not any(inside(part, root) for root in roots))
+
+if mode == 'engine':
+    env['VIRTUAL_ENV'] = '/opt/sglang'
+    env['PATH'] = ('/opt/cmake/bin:/opt/sglang/bin:/usr/local/cuda/bin:'
+                   '/usr/local/cuda/nvvm/bin:/usr/local/nvidia/bin:') + clean_path(
+        env.get('PATH', ''), ('/opt/aistudio', '/opt/aistudio-shims'))
+    env['PYTHONPATH'] = clean_path(env.get('PYTHONPATH', ''), ('/opt/aistudio', *public_paths))
+    if not env['PYTHONPATH']:
+        env.pop('PYTHONPATH', None)
+    if 'LD_LIBRARY_PATH' in env:
+        env['LD_LIBRARY_PATH'] = clean_path(env['LD_LIBRARY_PATH'], ('/opt/aistudio',))
+else:
+    for name in ('PIP_TARGET', 'PIP_PREFIX', 'PIP_USER', 'PIP_CONSTRAINT', 'UV_CONSTRAINT'):
+        env.pop(name, None)
+    env['PIP_CONFIG_FILE'] = '/dev/null'
+    env['PIP_INDEX_URL'] = Path('/opt/ais-build/ais-pip-index.txt').read_text().strip()
+    env['VIRTUAL_ENV'] = '/opt/aistudio'
+    env['PATH'] = '/opt/aistudio-shims:/opt/aistudio/bin:' + env.get('PATH', '')
+    paths = clean_path(env.get('PYTHONPATH', ''), ('/opt/sglang', *public_paths))
+    env['PYTHONPATH'] = os.pathsep.join(part for part in (public, paths) if part)
+    env.update(JUPYTER_WORK_DIR='/root', JUPYTER_CONFIG_DIR='/root/.jupyter',
+               JUPYTER_DATA_DIR='/root/.local/share/jupyter',
+               JUPYTER_IME_DIR='/root/.local/share/jupyter/ime')
+os.execvpe(command[0], command, env)
+PY
+cat > /opt/aistudio-shims/sglang <<'SH'
+#!/bin/sh
+exec /opt/sglang/bin/python3 -I /opt/ais-tools/dispatch.py engine /opt/sglang/bin/sglang "$@"
+SH
+cat > /opt/ais-tools/with-ais <<'SH'
+#!/bin/sh
+exec /opt/sglang/bin/python3 -I /opt/ais-tools/dispatch.py ais "$@"
+SH
+cat > /opt/ais-tools/with-engine <<'SH'
+#!/bin/sh
+exec /opt/sglang/bin/python3 -I /opt/ais-tools/dispatch.py engine "$@"
+SH
+chmod 755 /opt/aistudio-shims/sglang /opt/ais-tools/with-ais /opt/ais-tools/with-engine
+/opt/aistudio/bin/python3 -I - <<'PY'
+import importlib.metadata as metadata
+import json
+from pathlib import Path
+import re
+import shlex
+
+for entry in metadata.entry_points(group='console_scripts'):
+    if entry.name != 'modelhub' and not entry.name.startswith(('aistudio', 'libro', 'jupyter')):
+        continue
+    if not re.fullmatch(r'[A-Za-z0-9_.-]+', entry.name):
+        raise ValueError('Invalid AIS entry point name')
+    target = '/opt/aistudio/bin/' + entry.name
+    wrapper = Path('/opt/aistudio-shims') / entry.name
+    wrapper.write_text('#!/bin/sh\nexec /opt/ais-tools/with-ais ' + shlex.quote(target) + ' "$@"\n')
+    wrapper.chmod(0o755)
+for name, launcher in (('aistudio', 'with-ais'), ('sglang', 'with-engine')):
+    path = Path('/usr/local/share/jupyter/kernels') / name / 'kernel.json'
+    spec = json.loads(path.read_text())
+    spec['argv'] = ['/opt/ais-tools/' + launcher, *spec['argv']]
+    path.write_text(json.dumps(spec, indent=2) + '\n')
+PY
+
+# WebIDE may replace Docker ENV PATH with system directories. Make the scoped
+# entrypoints discoverable there as well, without adding AIS packages to engine
+# PYTHONPATH or downgrading the engine's setuptools for legacy modelhub.
+test -x /opt/aistudio-shims/modelhub
+for entry in /opt/aistudio-shims/*; do
+    ln -sfn "$entry" "/usr/local/bin/${entry##*/}"
+done
+for helper in with-ais with-engine; do
+    ln -sfn "/opt/ais-tools/$helper" "/usr/local/bin/$helper"
+done
+for command in python python3 pip pip3; do
+    # Use a launcher, rather than moving a venv interpreter outside its prefix.
+    printf '#!/bin/sh\nexec /opt/ais-tools/with-ais /opt/aistudio/bin/%s "$@"\n' "$command" > "/opt/ais-tools/platform-$command"
+    chmod 755 "/opt/ais-tools/platform-$command"
+    ln -sfn "/opt/ais-tools/platform-$command" "/usr/local/bin/$command"
+done
+# Keep scripts that hardcode the base image's old modelhub CLI path working.
+ln -sfn /opt/aistudio-shims/modelhub /opt/sglang/bin/modelhub
+
+cat > /etc/profile.d/sglang-ais.sh <<'SH'
+# Restore paths removed by WebIDE. Respect an explicitly selected engine/user venv.
+case "${VIRTUAL_ENV:-/opt/aistudio}" in
+    /opt/sglang)
+        export PATH="/opt/cmake/bin:/opt/sglang/bin:/init-bin:/usr/local/cuda/bin:/usr/local/cuda/nvvm/bin:/usr/local/nvidia/bin:$PATH"
+        ;;
+    /opt/aistudio)
+        export PATH="/opt/aistudio-shims:/opt/aistudio/bin:/init-bin:/opt/cmake/bin:/opt/sglang/bin:/usr/local/cuda/bin:/usr/local/cuda/nvvm/bin:/usr/local/nvidia/bin:$PATH"
+        export VIRTUAL_ENV=/opt/aistudio
+        ;;
+    *)
+        export PATH="$PATH:/opt/aistudio-shims:/init-bin:/opt/cmake/bin:/usr/local/cuda/bin:/usr/local/cuda/nvvm/bin:/usr/local/nvidia/bin"
+        ;;
+esac
+SH
+printf '\n# Restore AIS/SGLang tool paths after WebIDE environment initialization.\n. /etc/profile.d/sglang-ais.sh\n' >> /root/.bashrc
+
+# Only package scanners use these Ubuntu compatibility commands.
+if ! command -v yum >/dev/null 2>&1; then
+    printf '#!/bin/bash\nexec apt list --installed\n' > /usr/local/bin/yum
+    chmod 755 /usr/local/bin/yum
+fi
+if ! command -v rpm >/dev/null 2>&1; then
+    printf '#!/bin/bash\ndpkg -l | grep "^ii"\n' > /usr/local/bin/rpm
+    chmod 755 /usr/local/bin/rpm
+fi
+install -D -m 666 /dev/null /etc/sysconfig/bash-prompt-history
+if [ -f /etc/ssh/sshd_config ]; then
+    sed -i -E 's/^[#[:space:]]*PasswordAuthentication[[:space:]]+.*/PasswordAuthentication no/' /etc/ssh/sshd_config
+    if ! grep -q '^PasswordAuthentication no' /etc/ssh/sshd_config; then
+        printf '\nPasswordAuthentication no\n' >> /etc/ssh/sshd_config
+    fi
+fi
+
+/opt/sglang/bin/python3 - <<'PY'
+import importlib.metadata as metadata
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import subprocess
+
+assert sys.version_info[:2] == (3, 12), 'The engine must remain Python 3.12'
+baseline = json.loads(Path('/opt/ais-build/engine-versions.json').read_text())
+changed = []
+for name, expected in baseline.items():
+    try:
+        actual = metadata.version(name)
+    except metadata.PackageNotFoundError:
+        actual = '<missing>'
+    if actual != expected:
+        changed.append(f'{name}: {expected} -> {actual}')
+if changed:
+    raise RuntimeError('AIS modified engine dependencies: ' + '; '.join(changed))
+expected_imports = json.loads(Path('/opt/ais-build/engine-imports.json').read_text())
+if sys.path != expected_imports['path']:
+    raise RuntimeError('AIS changed the engine Python search path')
+for name, origin in expected_imports['origins'].items():
+    spec = importlib.util.find_spec(name)
+    if spec is None or spec.origin != origin:
+        raise RuntimeError(f'AIS changed the engine import location for {name}')
+native = dict(line.split('\t', 1) for line in subprocess.check_output(
+    ['dpkg-query', '-W', '-f=${binary:Package}\t${Version}\n'], text=True).splitlines())
+for name, version in json.loads(Path('/opt/ais-build/engine-native.json').read_text()).items():
+    if native.get(name) != version:
+        raise RuntimeError(f'AIS changed a CUDA/RDMA package: {name}')
+before = set(json.loads(Path('/opt/ais-build/engine-pip-check.json').read_text()))
+check = subprocess.run([sys.executable, '-m', 'pip', 'check'], capture_output=True, text=True)
+if check.returncode not in (0, 1):
+    raise RuntimeError('Cannot inspect final engine dependencies: ' + check.stderr)
+after = set(check.stdout.splitlines()) if check.returncode else set()
+if after - before:
+    raise RuntimeError('AIS introduced engine dependency conflicts: ' + '; '.join(sorted(after - before)))
+print('Verified: all original engine dependency versions are unchanged')
+print(f'Existing engine pip-check findings retained: {len(after & before)}; no new findings')
+PY
+BASH
+
+# Expose the real AIS packages to default-Python scans and platform entrypoints,
+# without exporting the AIS PYTHONPATH globally.
+# The sglang shim and with-engine still select /opt/sglang explicitly.
+ENV PATH="/opt/aistudio-shims:/opt/aistudio/bin:${PATH}" \
+    VIRTUAL_ENV=/opt/aistudio
+
+RUN <<'BASH'
+test "$(command -v python)" = /opt/aistudio/bin/python
+test "$(command -v python3)" = /opt/aistudio/bin/python3
+test "$(command -v pip)" = /opt/aistudio/bin/pip
+python3 - <<'PY'
+from importlib.metadata import distribution, version
+from pathlib import Path
+import pkg_resources
+import sys
+
+assert sys.prefix == '/opt/aistudio', 'Platform Python must use the AIS environment'
+for name in ('libro-server', 'jupyter-server', 'notebook', 'Jinja2', 'MarkupSafe',
+             'aistudio-modelhub', 'setuptools'):
+    location = Path(distribution(name).locate_file('')).resolve()
+    assert location.is_relative_to(Path(sys.prefix).resolve()), f'{name} is outside the AIS environment: {location}'
+    print(f'[ais] platform-visible {name}=={version(name)}')
+assert int(version('Jinja2').split('.')[0]) >= 3, 'AIS requires Jinja2 3.x or newer'
+assert int(version('MarkupSafe').split('.')[0]) >= 2, 'Jinja2 3.x requires MarkupSafe 2.x or newer'
+assert version('aistudio-modelhub') == '0.0.0.6', 'Keep the release modelhub version'
+assert Path(pkg_resources.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()), 'Legacy pkg_resources must come from AIS'
+PY
+python3 -m pip check
+# Simulate WebIDE's replacement PATH; these must resolve through stable launchers.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    python3 -c 'import sys; assert sys.prefix == "/opt/aistudio", sys.prefix'
+test -x /usr/local/bin/sglang
+test -x /usr/local/bin/modelhub
+test -x /opt/sglang/bin/modelhub
+BASH
+
+# Keep the base image's entrypoint, command, CUDA/RDMA libraries and caches.
+WORKDIR /root
