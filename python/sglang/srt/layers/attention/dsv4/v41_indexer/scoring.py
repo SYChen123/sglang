@@ -686,6 +686,7 @@ def decode_scores(
                 and envs.SGLANG_OPT_DSV41_VERIFY_INDEXER_BF16_K_REUSE.get()
                 else 1
             ),
+            use_fp8=envs.SGLANG_OPT_DSV41_DECODE_INDEXER_FP8.get(),
         )
         return PagedDecodeScores(
             bs=bs,
