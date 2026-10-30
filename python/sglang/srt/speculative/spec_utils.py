@@ -945,8 +945,15 @@ def build_grammar_vocab_mask(
     overlaps that forward. ``barrier`` advances the previous batch's FSM over its
     committed tokens, which the traversal then reads, so it has to run first.
     """
+    # Clear an extend-stage mask even if the barrier releases the last grammar.
+    sampling_info.grammar_mask = None
+    if not any(req.grammar is not None for req in reqs):
+        return None
     if barrier is not None:
         barrier()
+    if not any(req.grammar is not None for req in reqs):
+        # No mask needs the current draft's host copy after thinking finishes.
+        return None
     vocab_mask, grammar = generate_token_bitmask(
         reqs,
         *tree.resolve(),
