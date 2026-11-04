@@ -42,7 +42,9 @@ def vision_topk(
     ):
         correction_bias_vl = torch.zeros_like(correction_bias_vl)
     num_shared_topk_slots = config.num_shared_topk_slots
-    use_mega_moe = get_moe_a2a_backend().is_megamoe()
+    use_a2a_topk = (
+        get_moe_a2a_backend().is_megamoe() or get_moe_a2a_backend().is_deepep()
+    )
     if is_cuda():
         from sglang.kernels.ops.moe.moe_fused_gate import moe_fused_gate
 
@@ -52,7 +54,7 @@ def vision_topk(
         if (
             num_shared_topk_slots == 0
             and expert_location_dispatch_info is None
-            and not use_mega_moe
+            and not use_a2a_topk
             and not routing_simulation_enabled()
             and config.runner_backend is not None
             and config.runner_backend.is_flashinfer_mxfp4()
@@ -85,6 +87,7 @@ def vision_topk(
             indices,
             num_token_non_padded,
             expert_location_dispatch_info,
+            use_a2a_topk,
             padded_rows_masked=True,
         )
         if packed_topk is not None:
@@ -126,6 +129,7 @@ def vision_topk(
         indices,
         num_token_non_padded,
         expert_location_dispatch_info,
+        use_a2a_topk,
     )
     return StandardTopKOutput(weights, indices, logits)
 
@@ -137,10 +141,13 @@ def _finish_vision_topk(
     indices,
     num_token_non_padded,
     expert_location_dispatch_info,
+    use_a2a_topk,
     padded_rows_masked=False,
 ):
     config = moe.topk.topk_config
-    use_mega_moe = get_moe_a2a_backend().is_megamoe()
+    use_a2a_topk = (
+        get_moe_a2a_backend().is_megamoe() or get_moe_a2a_backend().is_deepep()
+    )
     if routing_simulation_enabled():
         apply_routing_simulation(
             indices,
@@ -168,7 +175,7 @@ def _finish_vision_topk(
     # Shared-slot remapping can overwrite padded weights; mask last so idle
     # and partially padded DP ranks never dispatch a phantom shared expert.
     if num_token_non_padded is not None and (
-        not padded_rows_masked or (use_mega_moe and config.num_shared_topk_slots)
+        not padded_rows_masked or (use_a2a_topk and config.num_shared_topk_slots)
     ):
         _mask_topk_ids_padded_region(indices, num_token_non_padded)
         _zero_topk_weights_padded_region(weights, num_token_non_padded)

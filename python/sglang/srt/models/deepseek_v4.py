@@ -4548,6 +4548,9 @@ class DeepseekV4Model(nn.Module):
                 and forward_batch.dp_padding_mode.is_sum_len()
             )
         )
+        # The split MoE ops do not carry the remapped image token IDs.
+        if self.late_layer_vl_routing and get_moe_a2a_backend().is_deepep():
+            return False
         return (
             is_tbo_enabled()
             and forward_batch.can_run_tbo
@@ -4914,7 +4917,12 @@ def _is_quark_checkpoint(config: DeepSeekV4Config) -> bool:
 
 def _v41_vision_a2a_supported() -> bool:
     backend = get_moe_a2a_backend()
-    return backend.is_none() or (_is_cuda and backend.is_megamoe())
+    return backend.is_none() or (
+        _is_cuda and (
+            backend.is_megamoe()
+            or (backend.is_deepep() and get_parallel().attn_cp_size > 1)
+        )
+    )
 
 
 class DeepseekV4ForCausalLM(
@@ -4976,7 +4984,7 @@ class DeepseekV4ForCausalLM(
             ):
                 raise ValueError(
                     "V4.1 vision supports TP/EP/DP and prefill CP without PP; "
-                    "MoE A2A requires CUDA MegaMoE"
+                    "MoE A2A requires CUDA MegaMoE or CUDA DeepEP with prefill CP"
                 )
 
             args = SimpleNamespace(**vars(config), dim=config.hidden_size)
