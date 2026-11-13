@@ -160,6 +160,7 @@ def _get_mega_moe_symm_buffer(
     *,
     mma_type: str,
     activation: str = "swiglu",
+    sm90_fused_fp4: bool = False,
 ) -> SymmBuffer:
     import deep_gemm
 
@@ -174,21 +175,32 @@ def _get_mega_moe_symm_buffer(
             mma_type,
             activation,
             num_shared_experts,
+            sm90_fused_fp4,
             deep_gemm.get_num_sms(),
         )
         buf = _MEGA_MOE_SYMM_BUFFER.get(key)
         if buf is None:
-            buf = deep_gemm.get_symm_buffer_for_mega_moe(
-                group,
-                num_experts,
-                num_max_tokens_per_rank,
-                num_topk,
-                hidden,
-                intermediate_hidden,
-                num_shared_experts=num_shared_experts,
-                mma_type=mma_type,
-                activation=activation,
-            )
+            if sm90_fused_fp4:
+                buf = deep_gemm.get_symm_buffer_for_sm90_fused_mega_moe(
+                    group,
+                    num_experts,
+                    num_max_tokens_per_rank,
+                    num_topk,
+                    hidden,
+                    intermediate_hidden,
+                )
+            else:
+                buf = deep_gemm.get_symm_buffer_for_mega_moe(
+                    group,
+                    num_experts,
+                    num_max_tokens_per_rank,
+                    num_topk,
+                    hidden,
+                    intermediate_hidden,
+                    num_shared_experts=num_shared_experts,
+                    mma_type=mma_type,
+                    activation=activation,
+                )
             _MEGA_MOE_SYMM_BUFFER[key] = buf
             # Only the SM100 kernels read the SM locality map.
             # Cache it and stop the MLOPart MPS helper, which blocks cuda-checkpoint.
@@ -558,6 +570,41 @@ def _local_eplb_load_row(moe: DeepseekV2MoE) -> Optional[torch.Tensor]:
     )
 
 
+def _get_sm90_fused_fp4_peer_bound(
+    parallel, forward_batch: Optional[ForwardBatch], local_rows: int
+) -> Optional[int]:
+    """Use physical row counts only when their metadata covers the EP group."""
+    ep_ranks = parallel.moe_ep_group.ranks
+    if len(ep_ranks) == 1:
+        return local_rows or None
+    if forward_batch is None:
+        return None
+
+    rows = getattr(forward_batch.attn_cp_metadata, "per_rank_actual_token", None)
+    if (
+        rows is not None
+        and len(rows) == len(ep_ranks)
+        and parallel.attn_cp_group.ranks == ep_ranks
+    ):
+        return max(rows) or None
+
+    # With one attention-TP rank per DP replica, padded DP rows are also
+    # physical MoE rows if the DP and EP groups contain the same ranks.
+    if (
+        parallel.attn_tp_size == 1
+        and parallel.attn_cp_size == 1
+        and parallel.attn_dp_size == parallel.moe_ep_size
+        and parallel.tp_group.ranks == ep_ranks
+    ):
+        rows = forward_batch.global_num_tokens_padded_cpu
+        if rows is None:
+            rows = forward_batch.global_num_tokens_cpu
+        if rows is not None and len(rows) == len(ep_ranks):
+            return max(rows) or None
+
+    return None
+
+
 def run_mega_routed_experts(
     experts,
     hidden_states: torch.Tensor,
@@ -595,6 +642,9 @@ def run_mega_routed_experts(
     )
 
     mma_type = _mega_moe_mma_type(experts)
+    sm90_fused_fp4 = getattr(experts, "_mega_moe_sm90_fused_fp4", False)
+    if sm90_fused_fp4 and num_shared_experts:
+        raise ValueError("Fused SM90 W4A8 MegaMoE requires separate shared experts")
     if buf is None:
         buf = _get_mega_moe_symm_buffer(
             get_parallel().moe_ep_group.device_group,
@@ -606,6 +656,7 @@ def run_mega_routed_experts(
             num_shared_experts=num_shared_experts,
             mma_type=mma_type,
             activation=activation,
+            sm90_fused_fp4=sm90_fused_fp4,
         )
 
     if routing_in_buffer:
@@ -619,6 +670,11 @@ def run_mega_routed_experts(
         topk_weights_in = hidden_states.new_empty((0, top_k), dtype=torch.float32)
 
     if _device_sm == 90:
+        peer_bound = (
+            _get_sm90_fused_fp4_peer_bound(parallel, forward_batch, num_tokens)
+            if sm90_fused_fp4
+            else None
+        )
         return run_sm90_mega_routed(
             experts,
             hidden_states,
@@ -629,7 +685,7 @@ def run_mega_routed_experts(
             hidden_size=hidden_size,
             activation_clamp=activation_clamp,
             routed_scaling_factor=routed_scaling_factor,
-            forward_batch=forward_batch,
+            num_tokens_bound=peer_bound,
         )
 
     # Both FP8 types go through the JIT pre-dispatch below, which folds the scale
