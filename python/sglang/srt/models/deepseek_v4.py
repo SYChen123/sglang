@@ -4299,7 +4299,10 @@ class DeepseekV4Model(nn.Module):
                 in_graph=tail_in_graph,
             )
         use_tail_graph, tail_graph_dp_rows = False, None
-        if self.decoder_replay_tail is not None:
+        if (
+            self.decoder_replay_tail is not None
+            and get_forward().prefill_tail_replay is None
+        ):
             use_tail_graph, tail_graph_dp_rows = self.decoder_replay_tail.plan(
                 tail,
                 forward_batch=forward_batch,
@@ -4412,6 +4415,21 @@ class DeepseekV4Model(nn.Module):
                 positions = tail.positions
                 if hash_ids is not None:
                     hash_ids = tail.rows(hash_ids)
+                replay_tail = get_forward().prefill_tail_replay
+                if (
+                    replay_tail is not None
+                    and forward_batch.tail_bucket_rows_per_rank is not None
+                    and not tail_in_graph
+                ):
+                    residual, pre, aux = replay_tail(
+                        (state.residual, state.pre, positions, input_ids, input_ids_global),
+                        forward_batch,
+                    )
+                    if capture_dspark:
+                        dspark_aux_hidden_states.extend(aux)
+                    residual_batch.clear(forward_batch)
+                    attn_backend.exit_late_layer_tail(saved_full, forward_batch)
+                    return residual, pre, tail
                 if use_tail_graph:
                     residual, pre, aux = self.decoder_replay_tail.run(
                         state=state,
@@ -4525,6 +4543,53 @@ class DeepseekV4Model(nn.Module):
                 attn_backend.exit_late_layer_tail(saved_full, forward_batch)
             return state.residual, state.pre, tail
         return state.residual, state.pre, None
+
+    def prefill_tail_graph_window(self) -> Optional[int]:
+        # SM90 uses the plain mHC residual/pre hand-off at this boundary.
+        if (
+            not _is_cuda
+            or not get_platform().is_sm90
+            or self.config.model_type != "deepseek_v41"
+            or not self.hc_pre_from_prev_sublayer
+            or self.late_layer_start is None
+            or not self.start_layer < self.late_layer_start < self.end_layer
+            or any(
+                self.layers[i].engram is not None
+                for i in range(self.late_layer_start, self.end_layer)
+            )
+        ):
+            return None
+        from sglang.srt.layers.attention.deepseek_v4_backend import SWA_WINDOW
+
+        return SWA_WINDOW
+
+
+    @staticmethod
+    def prefill_tail_graph_rows(
+        extend_lens: List[int], cp_size: int
+    ) -> tuple[int, int]:
+        from sglang.srt.layers.attention.deepseek_v4_backend import SWA_WINDOW
+        from sglang.srt.layers.attention.dsv4.cp_bcg import required_tail_rows_per_rank
+
+        return (
+            sum(min(n, SWA_WINDOW) for n in extend_lens),
+            required_tail_rows_per_rank(
+                extend_lens, window=SWA_WINDOW, cp_size=cp_size
+            ),
+        )
+
+
+    def forward_prefill_tail_graph(self, tensors, forward_batch):
+        residual, pre, positions, input_ids, input_ids_global = tensors
+        return DecoderReplayTail.run_layer_stack(
+            self, range(self.late_layer_start, self.end_layer),
+            mhc.HcState(residual, pre),
+            positions=positions,
+            input_ids=input_ids,
+            input_ids_global=input_ids_global,
+            forward_batch=forward_batch,
+            capture_dspark=self.dspark_layers_to_capture is not None,
+        )
 
     def _can_run_tbo(self, forward_batch: ForwardBatch) -> bool:
         """DSV4 prefill-only two-batch-overlap gate.

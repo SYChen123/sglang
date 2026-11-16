@@ -576,8 +576,13 @@ class DecoderReplayTail:
         ):
             yield
 
-    def _layer_stack(
-        self,
+    def _layer_stack(self, state: HcState, **kwargs):
+        return self.run_layer_stack(self._model, self._layer_ids, state, **kwargs)
+
+    @staticmethod
+    def run_layer_stack(
+        model,
+        layer_ids,
         state: HcState,
         *,
         positions: torch.Tensor,
@@ -587,12 +592,11 @@ class DecoderReplayTail:
         capture_dspark: bool,
     ) -> Tuple[torch.Tensor, Optional[torch.Tensor], List[torch.Tensor]]:
         """The graphs' body; mirrors the model loop past the tail switch."""
-        model = self._model
         aux: List[torch.Tensor] = []
         residual_batch.start(forward_batch)
         hidden_states = residual_batch.set_written(state, forward_batch)
         try:
-            for i in self._layer_ids:
+            for i in layer_ids:
                 layer = model.layers[i]
                 assert layer.engram is None
                 if capture_dspark and i in model.dspark_layers_to_capture:
@@ -627,7 +631,7 @@ class DecoderReplayTail:
             )
         finally:
             residual_batch.clear(forward_batch)
-        state = state.materialized(model.layers[self._layer_ids[-1]].hc_cfg)
+        state = state.materialized(model.layers[layer_ids[-1]].hc_cfg)
         return state.residual, state.pre, aux
 
 
