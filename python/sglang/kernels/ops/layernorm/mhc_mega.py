@@ -1,4 +1,4 @@
-"""SGLang DSv4.1 prefill integration of Mega mHC.
+"""SGLang DSv4.1 shifted Mega mHC boundary for SM90 and SM10x.
 
 Credit: DeepSeek's DeepGEMM project provides the fused Mega mHC kernel.
 https://github.com/deepseek-ai/DeepGEMM

@@ -4334,6 +4334,12 @@ class DeepseekV4Model(nn.Module):
                 num_tokens=input_ids.shape[0],
                 tail_in_graph=tail_in_graph,
             )
+        external_tail_graph = (
+            get_forward().prefill_tail_replay is not None
+            and forward_batch.tail_bucket_rows_per_rank is not None
+            and tail is not None
+            and not tail_in_graph
+        )
         saved_full = None
         # The HIP defer_post gate excludes residual readers. CUDA materializes
         # its producer update explicitly before these readers below.
@@ -4538,6 +4544,10 @@ class DeepseekV4Model(nn.Module):
                         input_ids=input_ids,
                         forward_batch=forward_batch,
                         input_ids_global=input_ids_global,
+                        # Independent tail graphs own their norm and mix stats.
+                        allow_cross_layer_fusion=not (
+                            external_tail_graph and i == self.late_layer_start - 1
+                        ),
                     )
                 else:
                     if fused_step and self.layers[i].hc_boundary_fused:

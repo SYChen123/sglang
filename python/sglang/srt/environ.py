@@ -2188,6 +2188,8 @@ class Envs:
     # (engram_staging.py); pays off for large prefill batches.
     SGLANG_OPT_DSV41_ENGRAM_HOST_STAGING = EnvBool(False)
     # Replicated CP decode rows need no CP-size alignment.
+    SGLANG_OPT_DSV41_MEGA_MHC_SM90_PREFILL = EnvBool(False)
+    SGLANG_OPT_DSV41_MEGA_MHC_SM90_DECODE = EnvBool(False)
     SGLANG_CP_DISABLE_DECODE_UNPADDING = EnvBool(False)
     SGLANG_OPT_DSV41_C2_EPILOGUE = EnvBool(False)
 
