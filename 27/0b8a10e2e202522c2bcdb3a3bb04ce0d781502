@@ -6,8 +6,10 @@ test/registered/unit/spec/test_pipeline_eagle_worker.py
 python/sglang/srt/speculative/dflash_info.py
   s_c050a148f13520::t_1dead129d11f3f 63
   s_c050a148f13520::t_d5f9a26b1ad322 64,120
+  s_c050a148f13520::t_5f805a11d6e157 122
 python/sglang/srt/model_executor/runner_utils/buffers.py
   s_c050a148f13520::t_9e61c6125cf836 144
+  s_c050a148f13520::t_5f805a11d6e157 51,68-71,180
 python/sglang/srt/speculative/dspark_components/dspark_worker_v2.py
   s_c050a148f13520::t_0aaab29b0969cb 132,459,525-526,629-640,786-787,857,867-868,872-906
   s_c050a148f13520::t_d5f9a26b1ad322 104,294,471,721
@@ -18,12 +20,14 @@ python/sglang/srt/arg_groups/speculative_hook.py
   s_c050a148f13520::t_9e61c6125cf836 443,448,452-455
   s_c050a148f13520::t_1d3e27365bf8a9 449-451
   s_c050a148f13520::t_59cd8eee77a1fe 456-458
+  s_c050a148f13520::t_216306199ec1c0 444-447
 python/sglang/srt/speculative/dspark_components/dspark_verify.py
   s_c050a148f13520::t_0aaab29b0969cb 79,254-255,304,328
   s_c050a148f13520::t_d5f9a26b1ad322 93,103,231,238,285,318
   s_c050a148f13520::t_1d3e27365bf8a9 232-235,242-243
   s_c050a148f13520::t_59cd8eee77a1fe 83,308-311,322-323
   s_c050a148f13520::t_a70a5abaac863d 194-195,237
+  s_c050a148f13520::t_5f805a11d6e157 288,307
 python/sglang/srt/models/bailing_mm_v3.py
   s_c050a148f13520::t_9e61c6125cf836 926-928
 python/sglang/srt/speculative/spec_info.py
@@ -42,6 +46,7 @@ test/registered/unit/spec/test_dflash_extra_buffer_lazy.py
   s_c050a148f13520::t_1d3e27365bf8a9 42
 python/sglang/srt/model_executor/runner/base_runner.py
   s_c050a148f13520::t_9e61c6125cf836 93,410
+  s_c050a148f13520::t_5f805a11d6e157 139
 python/sglang/srt/speculative/pipeline_dspark_worker.py
   s_c050a148f13520::t_8971040b5bf294 12
   s_c050a148f13520::t_a70a5abaac863d 89-90
@@ -68,6 +73,8 @@ python/sglang/srt/model_executor/model_runner.py
   s_c050a148f13520::t_59cd8eee77a1fe 189-190,192-193,195-196
 python/sglang/srt/model_executor/runner/decode_cuda_graph_runner.py
   s_c050a148f13520::t_9e61c6125cf836 451
+python/sglang/srt/model_executor/runner/prefill_cuda_graph_runner.py
+  s_c050a148f13520::t_5f805a11d6e157 296
 ---
 {
   "schema_version": "authorship/3.0.0",
