@@ -196,8 +196,8 @@ class TestSM90Prefill(CustomTestCase):
 
     def test_bf16_compact_scores_per_query_masks_topk_and_graph_replay(self):
         """Torch fallback scores only each row's candidates, including TP4 heads."""
-        from sglang.kernels.ops.attention.dsv4.candidate_scores import candidate_scores
         from sglang.kernels.ops.attention.dsv4.candidate_blocks import candidate_topk
+        from sglang.kernels.ops.attention.dsv4.candidate_scores import candidate_scores
 
         for heads in (8, 32, 64):
             with self.subTest(heads=heads):

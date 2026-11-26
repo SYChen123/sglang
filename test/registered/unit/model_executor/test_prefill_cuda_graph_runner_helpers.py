@@ -842,7 +842,10 @@ class TestPrefillCPTailVariants(CustomTestCase):
         from sglang.srt.layers.attention.dsv4.cp_bcg import (
             capture_tail_buckets_per_rank,
         )
-        from sglang.srt.layers.cp.bcg import PrefillCPBCGInput, execute_prefill_cp_bcg
+        from sglang.srt.layers.cp.bcg.bcg import (
+            PrefillCPBCGInput,
+            execute_prefill_cp_bcg,
+        )
 
         runner = PrefillCudaGraphRunner.__new__(PrefillCudaGraphRunner)
         runner._capture_chunked_prefix = False

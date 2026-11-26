@@ -208,7 +208,7 @@ class TestC2Epilogue(CustomTestCase):
             self.assertFalse(kernels.can_use_c2_epilogue(*args))
 
     def test_verify_uses_pair_chain_only_for_a_safe_static_window(self):
-        from sglang.srt.model_executor.forward_batch_info import ForwardMode
+        from sglang.srt.model_executor.forward_mode import ForwardMode
 
         backend = object.__new__(backend_module.DeepseekV4AttnBackend)
         backend.is_dspark_draft = False

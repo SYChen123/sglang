@@ -389,7 +389,9 @@ class DraftBlockProposer:
                 tp_execution=(
                     DraftTPExecution.SINGLE_GROUP
                     if dp_moe_sync
-                    and not getattr(self.draft_model, "use_tp_lm_head_all_to_all", False)
+                    and not getattr(
+                        self.draft_model, "use_tp_lm_head_all_to_all", False
+                    )
                     else DraftTPExecution.TARGET_LAYOUT
                 )
             )

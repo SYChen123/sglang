@@ -24,8 +24,8 @@ from sglang.srt.managers.scheduler_components.request_list import (
 from sglang.srt.managers.utils import GenerationBatchResult
 from sglang.srt.mem_cache.common import release_kv_cache
 from sglang.srt.mem_cache.kv_weight_version_tracker import KvWeightVersionTracker
+from sglang.srt.model_executor.forward_mode import ForwardMode
 from sglang.srt.runtime_context import get_context
-from sglang.srt.model_executor.forward_batch_info import ForwardMode
 from sglang.srt.sampling.sampling_params import (
     REQUEST_REASONING_END_TOKEN_IDS_KEY,
     SamplingParams,
@@ -229,7 +229,10 @@ class TestSpecV2GrammarTruncation(CustomTestCase):
         queued = batch.copy()
 
         first = _make_result(4, [2], [10, 7, 0, 0])
-        self.assertEqual(proc._resolve_spec_v2_tokens(first, queued, [True] * len(queued.reqs)), [[10, 7]])
+        self.assertEqual(
+            proc._resolve_spec_v2_tokens(first, queued, [True] * len(queued.reqs)),
+            [[10, 7]],
+        )
         self.assertIsNotNone(req.grammar)  # The multi-token closer is incomplete.
 
         previous = _make_result(4, [3], [8, 20, 21, 0])
@@ -249,7 +252,10 @@ class TestSpecV2GrammarTruncation(CustomTestCase):
         self.assertIsNone(sampling_info.grammar_mask)
         self.assertEqual(previous.copy_done.waits, 1)
         self.assertIsNone(req.grammar)
-        self.assertEqual(proc._resolve_spec_v2_tokens(previous, queued, [True] * len(queued.reqs)), [[8, 20, 21]])
+        self.assertEqual(
+            proc._resolve_spec_v2_tokens(previous, queued, [True] * len(queued.reqs)),
+            [[8, 20, 21]],
+        )
         self.assertEqual(req.kv.kv_committed_len, 5)
 
         # No request was removed, so filter_batch's old early return left the
@@ -274,7 +280,10 @@ class TestSpecV2GrammarTruncation(CustomTestCase):
                 barrier=unexpected_barrier,
             )
         )
-        self.assertEqual(proc._resolve_spec_v2_tokens(pending, queued, [True] * len(queued.reqs)), [[22, 23]])
+        self.assertEqual(
+            proc._resolve_spec_v2_tokens(pending, queued, [True] * len(queued.reqs)),
+            [[22, 23]],
+        )
         self.assertEqual(req.kv.kv_committed_len, 7)
 
     def test_thinking_only_release_preserves_inner_grammar_in_mixed_batch(self):
@@ -296,7 +305,8 @@ class TestSpecV2GrammarTruncation(CustomTestCase):
         result.copy_done = _CopyDone()
 
         self.assertEqual(
-            proc._resolve_spec_v2_tokens(result, batch, [True] * len(batch.reqs)), [[8, 20, 21], [101, 102]]
+            proc._resolve_spec_v2_tokens(result, batch, [True] * len(batch.reqs)),
+            [[8, 20, 21], [101, 102]],
         )
         self.assertIsNone(strict_req.grammar)
         self.assertIs(constrained_req.grammar.grammar, inner)
@@ -311,7 +321,7 @@ class TestSpecV2GrammarTruncation(CustomTestCase):
         # stride=4, accept_len=3 -> proposed [101, 102, 103]; grammar finishes at 102.
         result = _make_result(4, [3], [101, 102, 103, 0])
 
-        predict_tokens = proc._resolve_spec_v2_tokens(result, _FakeBatch([req], [True] * len(_FakeBatch([req].reqs)), [True])
+        predict_tokens = proc._resolve_spec_v2_tokens(result, _FakeBatch([req]), [True])
 
         self.assertEqual(predict_tokens, [[101, 102]])
         # No pre-claim: commit the full retained run (no -1 refund).
@@ -322,7 +332,7 @@ class TestSpecV2GrammarTruncation(CustomTestCase):
         proc = _make_processor()
         result = _make_result(4, [3], [201, 202, 203, 0])
 
-        predict_tokens = proc._resolve_spec_v2_tokens(result, _FakeBatch([req], [True] * len(_FakeBatch([req].reqs)), [True])
+        predict_tokens = proc._resolve_spec_v2_tokens(result, _FakeBatch([req]), [True])
 
         self.assertEqual(predict_tokens, [[201, 202, 203]])
         self.assertEqual(req.kv.kv_committed_len, 3)

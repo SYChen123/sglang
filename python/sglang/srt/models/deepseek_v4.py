@@ -2730,6 +2730,7 @@ class MQALayer(MqaAttentionBase):
         if isinstance(out, mhc.AttnOutput):
             return mhc.AttnOutput(pad_with_zero_rows(out.partial, x.shape[0]))
         return pad_with_zero_rows(out, x.shape[0])
+
     def _forward_prepare_decode_dp(
         self, x, positions, forward_batch, attn_backend, layout, q_out, x_quant
     ):
@@ -2931,7 +2932,9 @@ class MQALayer(MqaAttentionBase):
                 # padded shape. attn_sink is sliced to this rank and padded to match.
                 if self.is_dsv41:
                     # V4.1 kernels read all padded heads, so the padding must be zero.
-                    q_padded = self._zero_padded_q(x[:query_rows], kernel_num_heads, attn_backend)
+                    q_padded = self._zero_padded_q(
+                        x[:query_rows], kernel_num_heads, attn_backend
+                    )
                 elif _is_gfx942_supported:
                     # Uninitialized padded TP heads inject NaN into attention on gfx942
                     # (fnuz), so zero-init there; other archs tolerate new_empty and skip
@@ -4444,7 +4447,13 @@ class DeepseekV4Model(nn.Module):
                     and not tail_in_graph
                 ):
                     residual, pre, aux = replay_tail(
-                        (state.residual, state.pre, positions, input_ids, input_ids_global),
+                        (
+                            state.residual,
+                            state.pre,
+                            positions,
+                            input_ids,
+                            input_ids_global,
+                        ),
                         forward_batch,
                     )
                     if capture_dspark:
@@ -4585,7 +4594,6 @@ class DeepseekV4Model(nn.Module):
 
         return SWA_WINDOW
 
-
     @staticmethod
     def prefill_tail_graph_rows(
         extend_lens: List[int], cp_size: int
@@ -4600,11 +4608,11 @@ class DeepseekV4Model(nn.Module):
             ),
         )
 
-
     def forward_prefill_tail_graph(self, tensors, forward_batch):
         residual, pre, positions, input_ids, input_ids_global = tensors
         return DecoderReplayTail.run_layer_stack(
-            self, range(self.late_layer_start, self.end_layer),
+            self,
+            range(self.late_layer_start, self.end_layer),
             mhc.HcState(residual, pre),
             positions=positions,
             input_ids=input_ids,
@@ -5005,7 +5013,8 @@ def _is_quark_checkpoint(config: DeepSeekV4Config) -> bool:
 def _v41_vision_a2a_supported() -> bool:
     backend = get_moe_a2a_backend()
     return backend.is_none() or (
-        _is_cuda and (
+        _is_cuda
+        and (
             backend.is_megamoe()
             or (backend.is_deepep() and get_parallel().attn_cp_size > 1)
         )

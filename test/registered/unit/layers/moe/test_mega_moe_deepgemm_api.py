@@ -18,8 +18,7 @@ maybe_stub_sgl_kernel()
 
 from sglang.srt.layers.moe import MoeA2ABackend, MoeRunnerBackend
 from sglang.srt.layers.moe import mega_gate as mega_gate_runtime
-from sglang.srt.layers.moe import mega_moe
-from sglang.srt.layers.moe import mega_moe_sm90
+from sglang.srt.layers.moe import mega_moe, mega_moe_sm90
 from sglang.srt.layers.moe import topk as topk_module
 from sglang.srt.layers.moe.fused_moe_triton import layer as fused_moe_layer_module
 from sglang.srt.layers.moe.topk import TopK

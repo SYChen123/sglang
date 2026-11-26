@@ -69,9 +69,9 @@ from sglang.srt.layers.cp.utils import (
 )
 from sglang.srt.layers.dp_attention import (
     DpPaddingMode,
+    dp_slot_in,
     get_cuda_graph_batch_size_alignment,
     get_cuda_graph_max_batch_size,
-    dp_slot_in,
     set_dp_buffer_len,
     set_is_extend_in_batch,
 )
@@ -861,7 +861,7 @@ class PrefillCudaGraphRunner(BaseCudaGraphRunner):
             )
             or (
                 self._tail_cp_size > 1
-                and not should_enable_cp_bcg_capture(model_runner.server_args)
+                and not supports_prefill_cp_bcg(model_runner.server_args)
             )
         ):
             raise ValueError(
@@ -1830,6 +1830,12 @@ class PrefillCudaGraphRunner(BaseCudaGraphRunner):
         global_rows, local_rows = self.layer_model.prefill_tail_graph_rows(
             lengths, self._tail_cp_size
         )
+        attn_backend = self.model_runner.attn_backend
+        actual_tail_rows = attn_backend.late_layer_num_tokens(forward_batch)
+        if actual_tail_rows is not None and actual_tail_rows != global_rows:
+            # Whole-extend readers need more than the ordinary bounded tail.
+            # Their eager path preserves full logprobs/hidden states.
+            return None
         key = select_prefill_tail_shape(
             self.capture_num_tokens,
             global_rows,

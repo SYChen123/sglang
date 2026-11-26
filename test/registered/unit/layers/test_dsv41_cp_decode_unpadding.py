@@ -9,7 +9,7 @@ from sglang.srt.layers.cp.padding import (
     get_cp_padding_align_size,
     should_unpad_cp_decode_attn_tp,
 )
-from sglang.srt.model_executor.forward_batch_info import ForwardMode
+from sglang.srt.model_executor.forward_mode import ForwardMode
 from sglang.srt.model_executor.runner.base_cuda_graph_runner import (
     get_batch_sizes_to_capture,
 )

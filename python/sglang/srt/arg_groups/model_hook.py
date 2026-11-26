@@ -144,8 +144,8 @@ def handle_model_specific_adjustments(server_args: Any):
         NONCAUSAL_FULL_ATTENTION,
         get_mimo_v2_fused_qkv_expected_tp_size,
         is_deepseek_dsa,
-        is_kimi_k3,
         is_deepseek_v4,
+        is_kimi_k3,
     )
 
     if cfg.enable_deterministic_inference:

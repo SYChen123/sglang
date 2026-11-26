@@ -204,7 +204,7 @@ class TestDeepseekV4SharedExpertFusionPolicy(CustomTestCase):
         moe.topk = Mock(
             topk_config=TopKConfig(
                 top_k=2,
-                num_fused_shared_experts=1,
+                shared_experts=SharedExpertsConfig(num_fused_shared_experts=1),
                 routed_scaling_factor=2.0,
                 apply_routed_scaling_factor_on_output=True,
             ),
@@ -228,7 +228,7 @@ class TestDeepseekV4SharedExpertFusionPolicy(CustomTestCase):
             get_flags().moe.override(a2a_backend=MoeA2ABackend.DEEPEP),
             get_parallel().override(moe_ep_size=2, moe_ep_rank=1),
             patch.object(
-                deepseek_v2.ExpertLocationDispatchInfo, "init_new", return_value=None
+                moe.topk, "routing_inputs", return_value=(torch.tensor(2), None)
             ),
             patch("sglang.srt.multimodal.dsv41.vl_routing.is_cuda", return_value=False),
             patch.object(topk_module, "_is_cuda", False),

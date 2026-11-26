@@ -1629,8 +1629,7 @@ class DeepseekV2MoE(nn.Module):
                         torch.cuda.current_stream().wait_event(shared_event)
                 else:
                     shared_output = self._forward_shared_experts(hidden_states)
-            num_token_non_padded, dispatch_info = self.topk.routing_inputs(
-            )
+            num_token_non_padded, dispatch_info = self.topk.routing_inputs()
             if use_vision_topk:
                 topk_output = vision_topk(
                     self,

@@ -1959,6 +1959,9 @@ class DeepseekV4AttnBackend(
             forward_batch.extend_seq_lens_cpu,
             window=SWA_WINDOW,
             cp_size=get_parallel().attn_cp_size,
+            whole_extend=late_layer_whole_extend(
+                forward_batch, dspark=self.model_runner.spec_algorithm.is_dspark()
+            ),
         )
 
     def capture_prefill_tail_buckets_per_rank(

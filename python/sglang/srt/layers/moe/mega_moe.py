@@ -270,9 +270,8 @@ def should_use_mega_moe(moe: DeepseekV2MoE, hidden_states: torch.Tensor) -> bool
         max_tokens_per_rank = hidden_states.shape[0]
     cap = envs.SGLANG_OPT_DEEPGEMM_MEGA_MOE_NUM_MAX_TOKENS_PER_RANK.get()
     if max_tokens_per_rank > cap:
-        if (
-            getattr(moe.experts, "_mega_moe_sm90_fp4_weights", False)
-            or getattr(moe.experts, "_mega_moe_weights_localized", False)
+        if getattr(moe.experts, "_mega_moe_sm90_fp4_weights", False) or getattr(
+            moe.experts, "_mega_moe_weights_localized", False
         ):
             # Repacked parameters have no ordinary SM90 grouped-GEMM fallback.
             raise RuntimeError(
@@ -671,7 +670,7 @@ def run_mega_routed_experts(
 
     if _device_sm == 90:
         peer_bound = (
-            _get_sm90_fused_fp4_peer_bound(parallel, forward_batch, num_tokens)
+            _get_sm90_fused_fp4_peer_bound(get_parallel(), forward_batch, num_tokens)
             if sm90_fused_fp4
             else None
         )

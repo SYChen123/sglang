@@ -13,7 +13,9 @@ _DENSE_TAIL_WINDOWS = 8
 _TAIL_PADDING_DIVISOR = 4
 
 
-def required_tail_rows_per_rank(extend_lens, *, window: int, cp_size: int) -> int:
+def required_tail_rows_per_rank(
+    extend_lens, *, window: int, cp_size: int, whole_extend=None
+) -> int:
     """Largest rank share of tails in the original interleave order.
 
     Dividing the aggregate by CP misses short tails with the same owner.
@@ -21,9 +23,14 @@ def required_tail_rows_per_rank(extend_lens, *, window: int, cp_size: int) -> in
     """
     counts = [0] * cp_size
     end = 0
-    for length in extend_lens:
+    for index, length in enumerate(extend_lens):
         end += int(length)
-        start = end - min(window, int(length))
+        tail_rows = (
+            int(length)
+            if whole_extend and whole_extend[index]
+            else min(window, int(length))
+        )
+        start = end - tail_rows
         for rank in range(cp_size):
             counts[rank] += (end + cp_size - 1 - rank) // cp_size - (
                 start + cp_size - 1 - rank
