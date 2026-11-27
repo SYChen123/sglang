@@ -1,0 +1,26 @@
+python/sglang/srt/managers/scheduler.py
+  h_1d635ecd767a49 2051-2059
+python/sglang/srt/managers/scheduler_components/pp_request_mailbox.py
+  h_1d635ecd767a49 93,104-106
+python/sglang/srt/managers/scheduler_components/request_receiver.py
+  h_1d635ecd767a49 3-4,16,29,53-117,140-157,192-193,211-214,225-227
+python/sglang/srt/managers/scheduler_pp_mixin.py
+  h_1d635ecd767a49 45-48,500-507,511-527,531-536,998-1000,1014-1015,1027-1028,1502,1926-1931
+python/sglang/srt/models/bailing_mm_v3.py
+  h_1d635ecd767a49 82-84
+test/registered/unit/managers/test_pp_distributed_request_mailbox.py
+  h_1d635ecd767a49 133-151
+test/registered/unit/managers/test_pp_stage_media.py
+  h_1d635ecd767a49 1-408
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "c5530f7da6914062060e6d24ee12dd16793feab7",
+  "prompts": {},
+  "humans": {
+    "h_1d635ecd767a49": {
+      "author": "mubai <chaokun.yck@antgroup.com>"
+    }
+  }
+}
