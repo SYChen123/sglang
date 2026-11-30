@@ -1,7 +1,9 @@
 python/sglang/srt/layers/moe/topk.py
   s_cdd3da25dc5c52::t_0fd497db5ed5c2 824-825,829
+  s_cdd3da25dc5c52::t_836ad6b695a391 824-825,829
 test/registered/unit/layers/moe/test_topk_routing_inputs.py
   s_cdd3da25dc5c52::t_ce19bde46f79d1 254-279,352
+  s_cdd3da25dc5c52::t_b5718375681cb3 254-279,352
 ---
 {
   "schema_version": "authorship/3.0.0",
