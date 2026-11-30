@@ -1,0 +1,23 @@
+python/sglang/srt/managers/mm_data_processor.py
+  s_cdd3da25dc5c52::t_964f82e7452213 2,9-11,72-261,271,279-285,320-335,374-398,405-408,511-585,587-625,793,832-836,840-948,967-1031,1034-1036,1038-1059,1061-1173
+python/sglang/srt/multimodal/processors/base_processor.py
+  s_cdd3da25dc5c52::t_2a59b1caee9090 317-320,1623-1626,1632,1635-1639
+test/registered/unit/multimodal/test_processor_device_selection.py
+  s_cdd3da25dc5c52::t_4a25ec8ad0025b 10,13-18,22,56-68,74-235,263-294,626-1322
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "1f769d6552dd60c765ac056ddd2641d0beb7bb34",
+  "prompts": {},
+  "sessions": {
+    "s_cdd3da25dc5c52": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d4d-492a-7592-b0a6-945f2167302e",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "羽癫 <yudian.zy@antgroup.com>"
+    }
+  }
+}
