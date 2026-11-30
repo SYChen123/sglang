@@ -1,0 +1,29 @@
+python/sglang/srt/constrained/base_grammar_backend.py
+  s_cdd3da25dc5c52::t_22a003970e4a77 385-390
+python/sglang/srt/constrained/grammar_cache.py
+  s_cdd3da25dc5c52::t_1ba7f79a665ea7 12-17,20
+python/sglang/srt/constrained/grammar_manager.py
+  s_cdd3da25dc5c52::t_46625f729726f8 14,58-62,165-178,182-192
+python/sglang/srt/constrained/reasoner_grammar_backend.py
+  s_cdd3da25dc5c52::t_ce00aed7bf5f28 574-590,625-632,669
+test/registered/unit/constrained/test_grammar_cache_limits.py
+  s_cdd3da25dc5c52::t_4cf05a55d07905 4,11,13,299-343
+test/registered/unit/constrained/test_grammar_manager.py
+  s_cdd3da25dc5c52::t_b7a196d90993f2 36,67,1118-1234
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "00df24a291a3377d6f5994753c09768293e4f359",
+  "prompts": {},
+  "sessions": {
+    "s_cdd3da25dc5c52": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d4d-492a-7592-b0a6-945f2167302e",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "羽癫 <yudian.zy@antgroup.com>"
+    }
+  }
+}
