@@ -1,0 +1,139 @@
+test/registered/amd/disaggregation/test_mori_backend_basic.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 314-455
+  s_cdd3da25dc5c52::t_01f7695726acbb 456-457
+test/registered/unit/disaggregation/test_nixl_backend_basic.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 163-214
+  s_cdd3da25dc5c52::t_7431163e1c5447 215
+python/sglang/srt/entrypoints/http_server.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 224,467-479,543,2810-2814,2816-2837,2859,2861-2862,2865-2877,3355-3360,3362-3364,3367-3369
+python/sglang/srt/utils/process.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 38,49,66
+  s_cdd3da25dc5c52::t_a09586d205f6bb 67-68
+python/sglang/srt/disaggregation/decode.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 457-459,3369-3374,3376,3381-3391,3401,3449-3454,3485,3582-3584,3788-3792,3797-3799,3984-3988,4010-4028,4030-4035,4059-4076,4086-4140,4142-4150,4153-4159,4161-4164,4167-4168,4171-4182,4184-4197,4199,4201-4232,4234-4243,4246
+python/sglang/srt/disaggregation/decode_schedule_batch_mixin.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 67-71
+python/sglang/srt/disaggregation/mooncake/conn.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 379,419-421,516,518-520,582,646-659,1231-1382,1454-1458,1460,3309-3321,3529-3533,3543,3565-3567,3576-3577,3588,3979-3987,3990-3992,4127-4129,4177-4204,4219,4223-4224,4246-4247,4260,4468-4473
+test/registered/unit/disaggregation/test_disaggregation_wire.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 13,336-339,1695-2004,2342
+test/registered/unit/disaggregation/test_fake_pd_metadata.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 1-164
+test/registered/unit/disaggregation/test_pd_prehandoff_failure.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 1-814
+test/registered/unit/disaggregation/test_prefill_complete_integration.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 1256-1258
+test/registered/unit/entrypoints/openai/test_serving_chat.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 69-75,3226-3483,5555-5604
+test/registered/unit/managers/test_load_inquirer.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 23-45,82-83,156-157
+test/registered/unit/disaggregation/test_deferred_decode_kv_release.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 28,603-606,608,611,614-622,628,632-633,641,644,666,694,701,728-733,735,744,1033-1146
+  s_cdd3da25dc5c52::t_122430ba83a0f3 1147-1148
+test/registered/unit/managers/test_disagg_idle_step_counters.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 330-331
+python/sglang/srt/arg_groups/fields/schedule.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 44
+test/registered/unit/disaggregation/test_pd_admission_and_quarantine.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 1-528
+python/sglang/srt/entrypoints/openai/serving_completions.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 6,52-63,263-266,273,275-277,280-287,289,299,320,327,431-446,601-607,628-631
+python/sglang/srt/managers/multi_tokenizer_mixin.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 57,70,431,534-551,557-559
+  s_cdd3da25dc5c52::t_d96228cb1236c2 560
+python/sglang/srt/managers/scheduler_pp_mixin.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 413-414,629-632
+python/sglang/srt/managers/tokenizer_manager.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 269,936-941,3503-3522,4597-4600,4640-4642,4669-4728
+  s_cdd3da25dc5c52::t_ae43c593ae34d6 4729
+test/registered/unit/entrypoints/openai/test_parallel_prompt_encode.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 19-20,29-32,296-311,459-529
+  s_cdd3da25dc5c52::t_c5a47b29bb5316 530-531
+test/registered/unit/managers/test_scheduler_idle_status.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 13,31
+test/registered/unit/mem_cache/test_session_token_share_unit.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 21,26,242-254
+  s_cdd3da25dc5c52::t_cab9fe3d668147 255
+python/sglang/srt/disaggregation/common/conn.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 7,10,85-93,329,474-475,534-546,908-1191,1193-1218,1225-1227,1229-1235,1274-1282,1319-1321,1325-1326,1331,1333-1337,1354,1465-1466,1471-1472,1474-1519,1521,1523-1531,1538-1555,1557-1569,1587-1767,1931-1933,2998-3000,3048-3065,3077-3101,3368-3459,3476,3478,3483-3484,3494-3518,3527-3538,3550-3551,3554-3565,3572,3581,3583-3587,3592-3594,3624,3644-3645,3720-3735,4109-4140,4142,4144-4158,4160,4169-4172,4177-4191,4194-4196,4200-4208
+python/sglang/srt/entrypoints/openai/parallel_prompt_encode.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 45,96-157,266-275,340,350-352,365,368,470
+test/registered/unit/observability/test_forward_pass_metrics.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 900-902,971,1022-1024,1038-1039
+python/sglang/srt/observability/req_time_stats.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 707,796
+test/registered/unit/managers/test_tokenizer_manager_rid_cleanup.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 33,79,3256-3320
+  s_cdd3da25dc5c52::t_5c8c9ff9f5eb53 3321-3322
+python/sglang/srt/disaggregation/utils.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 300,314,922-948,1403-1453,1517-1530,1549-1567,1579-1591
+python/sglang/srt/disaggregation/nixl/conn.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 656,1739-1743,1752-1754,1762,2083-2086,2088-2090,2118-2126,2147-2151,3146,3173-3185,3251,3500,3679,3692,3706-3707,3779-3786,3800
+python/sglang/srt/managers/scheduler_components/request_retirer.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 49-50,53-54,63,98-99,201-202
+python/sglang/srt/entrypoints/openai/serving_base.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 8,17,269-286
+  s_cdd3da25dc5c52::t_2ea40aa0c2b226 287
+python/sglang/srt/observability/metrics_collector.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 157,728-737,753-757,1620-1624,1914-1917
+test/registered/unit/disaggregation/test_common_sender_lifecycle.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 1-648
+python/sglang/srt/environ.py
+  s_cdd3da25dc5c52::t_6bf025e774991f 936-942,945-946
+test/registered/unit/disaggregation/test_admission_abort_not_enqueued.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 327-367
+  s_cdd3da25dc5c52::t_858d3ce4e8cfff 368
+python/sglang/srt/disaggregation/base/conn.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 196-208
+python/sglang/srt/entrypoints/openai/serving_chat.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 2453-2457,2466,2468-2470,2496,2672-2683,2688-2699
+python/sglang/srt/session/session_controller.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 290-293
+python/sglang/srt/utils/cudacore_pyspy_dump_utils.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 90-112
+test/registered/unit/mem_cache/test_unified_scheduler_hooks.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 26,184-187
+test/registered/unit/entrypoints/openai/test_serving_completions.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 277,280-486
+  s_cdd3da25dc5c52::t_39be7a5dc9eb42 487
+python/sglang/srt/disaggregation/common/staging_handler.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 620-621,626,631-639
+python/sglang/srt/managers/load_snapshot.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 47,54,247-249,290-293,296-298,661-708
+  s_cdd3da25dc5c52::t_8562e680243b99 709-710
+python/sglang/srt/managers/scheduler_components/load_inquirer.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 57-58,66-74,299
+test/registered/unit/entrypoints/test_multi_worker_fatal_exit.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 1-252
+python/sglang/srt/entrypoints/multi_worker_server.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 1-122
+test/registered/unit/disaggregation/test_unified_transfer_bookkeeping.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 501,515-516
+python/sglang/srt/managers/scheduler_components/batch_result_processor.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 1280-1283
+python/sglang/srt/disaggregation/prefill.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 671-679
+python/sglang/srt/disaggregation/mori/conn.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 648-661,664,1743,1748-1760,1766-1771,1806-1810,1814-1819
+  s_cdd3da25dc5c52::t_c77e5780b429d0 1820
+python/sglang/srt/managers/scheduler_components/metrics_reporter.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 108-112,1494,1497-1498,1549,1587-1588,1603,1613-1711
+python/sglang/srt/managers/scheduler.py
+  s_cdd3da25dc5c52::t_8593dddfbf00c4 3013-3015,3095-3098,3612-3615,3653,4059-4063,4142-4151,4163,4175-4216,4262-4270,6185-6202,6414
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e263a825108a10a68952eef52ce11fe3861e1b51",
+  "prompts": {},
+  "sessions": {
+    "s_cdd3da25dc5c52": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d4d-492a-7592-b0a6-945f2167302e",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "羽癫 <yudian.zy@antgroup.com>"
+    }
+  }
+}
