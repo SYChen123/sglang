@@ -23,6 +23,7 @@ python/sglang/srt/arg_groups/speculative_hook.py
   s_3e4a55f3f80e4f::t_1639c4a6a65e4c 133-136,140,144-147,149-155,158-159,184,186-187,1209
   s_3e4a55f3f80e4f::t_f11ec821344495 148
   s_3e4a55f3f80e4f::t_9cb2bb8213d72a 137-139,141-143
+  s_3e4a55f3f80e4f::t_4c44b59fabedd0 940
 python/sglang/srt/arg_groups/fields/model.py
   s_3e4a55f3f80e4f::t_0af3f733fdecc3 160-161
 python/sglang/srt/arg_groups/model_override_base.py
