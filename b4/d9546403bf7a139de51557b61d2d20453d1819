@@ -16,6 +16,7 @@ python/sglang/srt/models/bailing_moe_v3.py
   s_be1db62cd409ad::t_4e06ebf439a3de 137,2206-2243,2311
   s_be1db62cd409ad::t_fc0bfbf59692f7 122
   s_be1db62cd409ad::t_5acf2119db16f1 2278,2281-2282
+  s_be1db62cd409ad::t_f8cbcdf1d4ec9a 325,342-350
 3rdparty/deepgemm/README.md
   s_7a64d91f26e78a::t_7311e55df4e8c2 1-2,4-7,9-10,11-14,16-21
   s_7a64d91f26e78a::t_810222cebe9d07 22-23
@@ -60,15 +61,20 @@ python/sglang/kernels/ops/quantization/fp8_kernel.py
   s_be1db62cd409ad::t_a3614f2a81a884 1581,1586-1595,1600,1602
 python/sglang/srt/models/deepseek_common/attention_forward_methods/forward_mla.py
   s_be1db62cd409ad::t_dfc500b769c975 696
+  s_be1db62cd409ad::t_f8cbcdf1d4ec9a 928
 python/sglang/srt/models/deepseek_common/attention_forward_methods/forward_mha.py
   s_be1db62cd409ad::t_dfc500b769c975 273,311,367,378
+  s_be1db62cd409ad::t_f8cbcdf1d4ec9a 284,346
 test/registered/kernels/ops/gemm/test_mxfp8_oproj_out.py
   s_be1db62cd409ad::t_63d65482238f31 1-30
 python/sglang/srt/models/kimi_linear.py
   s_be1db62cd409ad::t_8a65f21f807f2d 557
   s_be1db62cd409ad::t_dfc500b769c975 556
+  s_be1db62cd409ad::t_f8cbcdf1d4ec9a 555,647-648
 python/sglang/srt/distributed/device_communicators/triton_symm_mem_rows.py
   s_be1db62cd409ad::t_8a65f21f807f2d 317-320
+python/sglang/srt/models/deepseek_v2.py
+  s_be1db62cd409ad::t_f8cbcdf1d4ec9a 2117,2119-2120
 ---
 {
   "schema_version": "authorship/3.0.0",
