@@ -2,10 +2,12 @@ test/registered/dcp/test_qsa_dcp_graph_metadata.py
   s_3d09a3e3306d12::t_afe0df96ecd484 1-97
 python/sglang/kernels/ops/attention/dcp_kernels.py
   s_3d09a3e3306d12::t_afe0df96ecd484 130-265
+  s_3d09a3e3306d12::t_2bc9f4838fa8f7 130-265
 python/sglang/srt/layers/attention/dsa/dcp_backend.py
   s_3d09a3e3306d12::t_afe0df96ecd484 189,192-222,226-227,229,249-250,281,285-301,308-328,330-342
 python/sglang/srt/layers/attention/dsa/qsa_backend.py
   s_3d09a3e3306d12::t_afe0df96ecd484 112-175,178
+  s_3d09a3e3306d12::t_7717014122028d 112-175,178
 ---
 {
   "schema_version": "authorship/3.0.0",
