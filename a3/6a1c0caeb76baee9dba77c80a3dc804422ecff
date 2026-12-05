@@ -22,5 +22,8 @@ test/registered/unit/model_executor/runner/test_decode_cuda_graph_runner.py
     "h_d859b76f6c6cda": {
       "author": "zibin.zb <zibin.zb@antgroup.com>"
     }
+  },
+  "trace_turns": {
+    "t_ca734954dc3060": 2089
   }
 }
