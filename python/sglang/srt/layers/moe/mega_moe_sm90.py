@@ -83,21 +83,23 @@ def run_sm90_mega_routed(
     activation_clamp: Optional[float] = None,
     routed_scaling_factor: float = 1.0,
     num_tokens_bound: Optional[int] = None,
+    pre_dispatch_in_buffer: bool = False,
 ) -> torch.Tensor:
     import deep_gemm
 
-    deep_gemm.mega_moe_pre_dispatch_sm90(
-        hidden_states.contiguous(),
-        topk_ids.contiguous(),
-        topk_weights.contiguous(),
-        buf.x,
-        buf.x_sf,
-        buf.topk_idx,
-        buf.topk_weights,
-        num_tokens=num_tokens,
-        group_size=128,
-        routed_scaling_factor=routed_scaling_factor,
-    )
+    if not pre_dispatch_in_buffer:
+        deep_gemm.mega_moe_pre_dispatch_sm90(
+            hidden_states.contiguous(),
+            topk_ids.contiguous(),
+            topk_weights.contiguous(),
+            buf.x,
+            buf.x_sf,
+            buf.topk_idx,
+            buf.topk_weights,
+            num_tokens=num_tokens,
+            group_size=128,
+            routed_scaling_factor=routed_scaling_factor,
+        )
 
     if getattr(experts, "_mega_moe_sm90_fused_fp4", False):
         # Use the current parameters so post-load staging and EPLB see the

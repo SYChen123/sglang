@@ -20,6 +20,7 @@ def bf16_mega_gate(
     to_physical_map: Optional[torch.Tensor] = None,
     logical_count: Optional[torch.Tensor] = None,
     out: Optional[tuple[torch.Tensor, torch.Tensor]] = None,
+    pre_dispatch_out: Optional[tuple[torch.Tensor, torch.Tensor]] = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     import deep_gemm
 
@@ -46,7 +47,9 @@ def bf16_mega_gate(
         image_bias=image_bias,
         image_token_mask=image_token_mask,
         fix_routing_mask=(
-            torch.ones_like(ids[:, 0], dtype=torch.bool)
+            torch.ones(
+                hidden_states.shape[0], device=hidden_states.device, dtype=torch.bool
+            )
             if hash_topk_ids is not None
             else None
         ),
@@ -54,5 +57,10 @@ def bf16_mega_gate(
         to_physical_map=to_physical_map,
         logical_count=logical_count,
         out=(ids, weights),
+        **(
+            {"pre_dispatch_out": pre_dispatch_out}
+            if pre_dispatch_out is not None
+            else {}
+        ),
     )
-    return weights, ids
+    return weights[: hidden_states.shape[0]], ids[: hidden_states.shape[0]]

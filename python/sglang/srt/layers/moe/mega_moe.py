@@ -486,7 +486,9 @@ def _run_mega_routed(
                 hidden_states,
                 input_ids_global,
                 # Only the fp8xfp4 pre-dispatch can skip its top-k copy (kCopyTopk).
-                buf if _mega_moe_mma_type(moe.experts) == "fp8xfp4" else None,
+                buf
+                if _device_sm == 90 or _mega_moe_mma_type(moe.experts) == "fp8xfp4"
+                else None,
                 forward_batch,
             )
 
@@ -542,6 +544,7 @@ def _run_mega_routed(
         shared_l2_weights=moe.mega_shared_l2_weights,
         forward_batch=forward_batch,
         routing_in_buffer=routing is not None and routing.in_buffer,
+        pre_dispatch_in_buffer=routing is not None and routing.pre_dispatch_in_buffer,
         buf=buf,
         eplb_load_row=eplb_load_row,
     )
@@ -621,6 +624,7 @@ def run_mega_routed_experts(
     shared_l1_weights=None,
     shared_l2_weights=None,
     routing_in_buffer: bool = False,
+    pre_dispatch_in_buffer: bool = False,
     buf: Optional[SymmBuffer] = None,
     eplb_load_row: Optional[torch.Tensor] = None,
     forward_batch: Optional[ForwardBatch] = None,
@@ -659,7 +663,7 @@ def run_mega_routed_experts(
         )
 
     if routing_in_buffer:
-        assert num_tokens > 0 and _device_sm != 90 and mma_type == "fp8xfp4"
+        assert num_tokens > 0 and (_device_sm == 90 or mma_type == "fp8xfp4")
         topk_ids_in = topk_weights_in = None
     elif num_tokens > 0:
         topk_ids_in = topk_ids.to(torch.int32)
@@ -677,14 +681,19 @@ def run_mega_routed_experts(
         return run_sm90_mega_routed(
             experts,
             hidden_states,
-            topk_ids_in,
-            topk_weights_in,
+            buf.topk_idx[:num_tokens] if routing_in_buffer else topk_ids_in,
+            buf.topk_weights[:num_tokens] if routing_in_buffer else topk_weights_in,
             buf,
             num_tokens,
             hidden_size=hidden_size,
             activation_clamp=activation_clamp,
             routed_scaling_factor=routed_scaling_factor,
             num_tokens_bound=peer_bound,
+            pre_dispatch_in_buffer=pre_dispatch_in_buffer
+            or (
+                routing_in_buffer
+                and _mega_moe_input_in_buffer(hidden_states, buf, num_tokens)
+            ),
         )
 
     # Both FP8 types go through the JIT pre-dispatch below, which folds the scale

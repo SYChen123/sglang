@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import inspect
 from contextlib import contextmanager
 from typing import NamedTuple, Optional
 
@@ -15,6 +16,7 @@ from sglang.srt.layers.moe.topk import (
     apply_routing_simulation,
     routing_simulation_enabled,
 )
+from sglang.srt.layers.moe.utils import get_moe_a2a_backend
 from sglang.srt.models.deepseek_common.utils import _device_sm
 from sglang.srt.runtime_context import get_exec, get_forward, get_parallel
 from sglang.srt.state_capturer.routed_experts import get_global_experts_capturer
@@ -28,11 +30,34 @@ class MegaGateRouting(NamedTuple):
     topk_ids: Optional[torch.Tensor]
     routed_scaling_factor: float
     in_buffer: bool
+    pre_dispatch_in_buffer: bool = False
+
+
+@functools.lru_cache
+def _sm90_mega_gate_available() -> bool:
+    try:
+        import deep_gemm
+    except ImportError:
+        return False
+    # The stock 0.2.9 gate remains SM100-only. Check the port's capability,
+    # rather than inferring it from the wheel version.
+    return callable(getattr(deep_gemm, "get_bf16_mega_gate_config", None))
+
+
+@functools.lru_cache
+def _sm90_pre_dispatch_available() -> bool:
+    if not _sm90_mega_gate_available():
+        return False
+    import deep_gemm
+
+    return "pre_dispatch_out" in inspect.signature(deep_gemm.bf16_mega_gate).parameters
 
 
 def mega_gate_supported(moe) -> bool:
     if (
-        _device_sm // 10 != 10
+        not (
+            _device_sm // 10 == 10 or (_device_sm == 90 and _sm90_mega_gate_available())
+        )
         or moe.config.model_type != "deepseek_v41"
         or moe.topk.enable_waterfill
         or moe.num_fused_shared_experts
@@ -80,7 +105,11 @@ def mega_gate_supported(moe) -> bool:
 
 
 def should_use_mega_gate(moe, hidden_states: torch.Tensor, forward_batch) -> bool:
-    if not envs.SGLANG_OPT_DEEPGEMM_MEGA_GATE.get() or forward_batch is None:
+    if (
+        not envs.SGLANG_OPT_DEEPGEMM_MEGA_GATE.get()
+        or not get_moe_a2a_backend().is_megamoe()
+        or forward_batch is None
+    ):
         return False
     # Prefill, decode and verify; draft extend keeps the regular router.
     mode = forward_batch.forward_mode
@@ -125,7 +154,11 @@ def _physical_dispatch_maps(info) -> tuple[torch.Tensor, torch.Tensor]:
 def mega_gate_forward_scope(forward_batch):
     """One model forward: the gate's row masks are built once and shared by its
     MoE layers. Each forward (eager, warmup or graph capture) builds its own."""
-    if forward_batch is None or not envs.SGLANG_OPT_DEEPGEMM_MEGA_GATE.get():
+    if (
+        forward_batch is None
+        or not envs.SGLANG_OPT_DEEPGEMM_MEGA_GATE.get()
+        or not get_moe_a2a_backend().is_megamoe()
+    ):
         yield
         return
     try:
@@ -212,6 +245,12 @@ def run_mega_gate(
         # NOTE(kpham-sgl): MegaMoE reads physical expert slots from this buffer, so
         # under EPLB the gate must map logical ids in-kernel to stay on this path.
         to_physical_map, logical_count = _physical_dispatch_maps(dispatch_info)
+    pre_dispatch_out = None
+    if in_buffer and _device_sm == 90 and _sm90_pre_dispatch_available():
+        from sglang.srt.layers.moe.mega_moe import _mega_moe_input_in_buffer
+
+        if not _mega_moe_input_in_buffer(hidden_states, buf, num_tokens):
+            pre_dispatch_out = (buf.x.view(torch.float8_e4m3fn), buf.x_sf)
     weights, ids = bf16_mega_gate(
         hidden_states,
         moe.gate.weight,
@@ -228,9 +267,19 @@ def run_mega_gate(
         to_physical_map=to_physical_map,
         logical_count=logical_count,
         out=(
-            (buf.topk_idx[:num_tokens], buf.topk_weights[:num_tokens])
+            (
+                (buf.topk_idx, buf.topk_weights)
+                if pre_dispatch_out is not None
+                else (buf.topk_idx[:num_tokens], buf.topk_weights[:num_tokens])
+            )
             if in_buffer
             else None
+        ),
+        # Only pass the new keyword when fusion is supported, preserving SM100 wheels.
+        **(
+            {"pre_dispatch_out": pre_dispatch_out}
+            if pre_dispatch_out is not None
+            else {}
         ),
     )
     if not moe.is_hash and routing_simulation_enabled():
@@ -253,7 +302,7 @@ def run_mega_gate(
         get_global_expert_distribution_recorder().on_select_experts(
             topk_ids=buf.topk_idx[:num_tokens]
         )
-        return MegaGateRouting(None, None, 1.0, True)
+        return MegaGateRouting(None, None, 1.0, True, pre_dispatch_out is not None)
 
     if moe.is_hash:
         config = TopKConfig(
