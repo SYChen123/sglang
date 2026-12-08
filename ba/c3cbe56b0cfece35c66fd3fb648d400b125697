@@ -2,6 +2,7 @@ python/sglang/srt/layers/moe/topk.py
   s_5fbe064f6a91be::t_b271da97b4e7e9 2227-2231
 test/registered/moe/test_grouped_topk_dispatch_output.py
   s_5fbe064f6a91be::t_aebbfbf1117af9 139,152-157,343-396
+  s_5fbe064f6a91be::t_34ad138795bf5b 151-153
 ---
 {
   "schema_version": "authorship/3.0.0",
