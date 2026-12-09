@@ -1708,6 +1708,9 @@ class Envs:
     SGLANG_OPT_DEEPGEMM_MEGA_MOE_RESERVED_SMS = EnvInt(2)
     SGLANG_OPT_DEEPGEMM_MEGA_GATE = EnvBool(False)
     SGLANG_OPT_DEEPGEMM_MEGA_MOE_LOCALIZE = EnvBool(False)
+    # Optional PR176 FP8 expansion workspace, reused by sequential SM90 layers.
+    # Decode bounds <=256 retain packed execution; mask unions physical routes over EP.
+    SGLANG_OPT_DEEPGEMM_MEGA_MOE_SM90_WEIGHT_REUSE = EnvStr("none")
 
     # ===================================================================
     # Top-k kernels

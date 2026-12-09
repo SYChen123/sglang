@@ -33,6 +33,10 @@ from sglang.srt.layers.moe.mega_moe_sm90 import (
     is_sm90_fp8_mega_moe_available,
     run_sm90_mega_routed,
 )
+from sglang.srt.layers.moe.mega_moe_sm90_weight_reuse import (
+    prepare_sm90_mxfp4_weight_reuse,
+    sm90_weight_reuse_workspace_bytes,
+)
 from sglang.srt.layers.moe.utils import get_moe_a2a_backend
 from sglang.srt.model_executor.runner import get_is_capture_mode
 from sglang.srt.models.deepseek_common.utils import _device_sm
@@ -181,13 +185,14 @@ def _get_mega_moe_symm_buffer(
         buf = _MEGA_MOE_SYMM_BUFFER.get(key)
         if buf is None:
             if sm90_fused_fp4:
-                buf = deep_gemm.get_symm_buffer_for_sm90_fused_mega_moe(
+                buf = deep_gemm.get_symm_buffer_for_sm90_mega_moe(
                     group,
                     num_experts,
                     num_max_tokens_per_rank,
                     num_topk,
                     hidden,
                     intermediate_hidden,
+                    use_fp8_fp4=True,
                 )
             else:
                 buf = deep_gemm.get_symm_buffer_for_mega_moe(
@@ -373,6 +378,7 @@ def _mega_moe_buffer(moe: DeepseekV2MoE):
             0 if moe.mega_shared_l1_weights is None else moe.n_shared_experts
         ),
         mma_type=_mega_moe_mma_type(moe.experts),
+        sm90_fused_fp4=getattr(moe.experts, "_mega_moe_sm90_fused_fp4", False),
     )
 
 
@@ -389,12 +395,17 @@ def allocate_mega_moe_buffers(model: torch.nn.Module) -> None:
             module.experts
         ):
             buf = _mega_moe_buffer(module)
+            prepare_sm90_mxfp4_weight_reuse(module.experts, buf)
             buffers[id(buf)] = buf
     if buffers:
+        num_bytes = sum(
+            b.buffer.nbytes + sm90_weight_reuse_workspace_bytes(b)
+            for b in buffers.values()
+        )
         logger.info(
             "MegaMoE symmetric buffers resident before KV cache sizing: "
             f"{len(buffers)}, "
-            f"{sum(b.buffer.nbytes for b in buffers.values()) / (1 << 30):.2f} GB"
+            f"{num_bytes / (1 << 30):.2f} GB"
         )
     if _is_mega_moe_localization_enabled():
         # Localization (re)started the MLOPart helper. The stop on buffer creation
@@ -689,6 +700,7 @@ def run_mega_routed_experts(
             activation_clamp=activation_clamp,
             routed_scaling_factor=routed_scaling_factor,
             num_tokens_bound=peer_bound,
+            cumulative_local_expert_recv_stats=eplb_load_row,
             pre_dispatch_in_buffer=pre_dispatch_in_buffer
             or (
                 routing_in_buffer

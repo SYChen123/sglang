@@ -165,6 +165,27 @@ class TestDeepGemmMegaMoeApi(CustomTestCase):
         self.assertIs(buffers[0], buffers[2])
         self.assertIsNot(buffers[0], buffers[1])
 
+    def test_preallocated_buffer_preserves_sm90_fp4_workspace(self):
+        group = SimpleNamespace(device_group=object())
+        for fused in (False, True):
+            moe = SimpleNamespace(
+                experts=SimpleNamespace(num_experts=8, _mega_moe_sm90_fused_fp4=fused),
+                config=SimpleNamespace(
+                    num_experts_per_tok=2, hidden_size=512, moe_intermediate_size=256
+                ),
+                num_fused_shared_experts=0,
+                mega_shared_l1_weights=None,
+                n_shared_experts=0,
+            )
+            with (
+                self.subTest(fused=fused),
+                get_parallel().override(moe_ep_group=group),
+                patch.object(mega_moe, "_mega_moe_mma_type", return_value="fp8xfp4"),
+                patch.object(mega_moe, "_get_mega_moe_symm_buffer") as allocate,
+            ):
+                self.assertIs(mega_moe._mega_moe_buffer(moe), allocate.return_value)
+                self.assertEqual(allocate.call_args.kwargs["sm90_fused_fp4"], fused)
+
     def test_buffer_allocation_without_sm_override(self):
         deep_gemm = self.deep_gemm
         self.max_num_sms.return_value = None
@@ -336,7 +357,7 @@ class TestDeepGemmMegaMoeApi(CustomTestCase):
         dg.transform_weights_for_mega_moe_sm90_fp4 = MagicMock()
         dg.get_symm_buffer_for_mega_moe = MagicMock(return_value=object())
         buf = SimpleNamespace(x=None, x_sf=None, topk_idx=None, topk_weights=None)
-        dg.get_symm_buffer_for_sm90_fused_mega_moe = MagicMock(return_value=buf)
+        dg.get_symm_buffer_for_sm90_mega_moe = MagicMock(return_value=buf)
 
         experts = torch.nn.Module()
         experts.num_experts = 8
@@ -364,7 +385,7 @@ class TestDeepGemmMegaMoeApi(CustomTestCase):
                     torch.empty((2,), dtype=torch.float32, device="meta"),
                 )
             )
-        dg.transform_weights_for_fp8_mxfp4_fused_mega_moe_sm90 = MagicMock(
+        dg.transform_weights_for_fp8_mxfp4_mega_moe_sm90 = MagicMock(
             return_value=transformed
         )
         ranks = [0, 1, 2, 3]
@@ -415,8 +436,11 @@ class TestDeepGemmMegaMoeApi(CustomTestCase):
                         self.assertTrue(torch._C._is_alias_of(param, expected))
         dg.transform_weights_for_mega_moe_sm90_fp4.assert_not_called()
         dg.get_symm_buffer_for_mega_moe.assert_not_called()
-        dg.get_symm_buffer_for_sm90_fused_mega_moe.assert_called_once()
-        transform = dg.transform_weights_for_fp8_mxfp4_fused_mega_moe_sm90
+        dg.get_symm_buffer_for_sm90_mega_moe.assert_called_once()
+        self.assertTrue(
+            dg.get_symm_buffer_for_sm90_mega_moe.call_args.kwargs["use_fp8_fp4"]
+        )
+        transform = dg.transform_weights_for_fp8_mxfp4_mega_moe_sm90
         transform.assert_called_once()
         self.assertEqual(transform.call_args.kwargs, {"layout": "tiled"})
         self.assertFalse(hasattr(experts, "mega_l1_weights"))

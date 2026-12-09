@@ -6,10 +6,12 @@ import threading
 import unittest
 from argparse import Namespace
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from unittest.mock import patch
 
 from sglang.benchmark.serving import (
     RequestFuncInput,
     async_request_openai_chat_completions,
+    async_request_openai_completions,
     set_global_args,
     wrap_multi_turn_request_func,
 )
@@ -49,6 +51,21 @@ class _ChatHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.end_headers()
         self.wfile.write(payload)
+
+    def log_message(self, fmt, *args):
+        pass
+
+
+class _CompletionHandler(BaseHTTPRequestHandler):
+    def do_POST(self):  # noqa: N802
+        self.rfile.read(int(self.headers["Content-Length"]))
+        payload = b"".join(
+            f"data: {json.dumps(chunk)}\n\n".encode() for chunk in self.server.chunks
+        )
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        self.wfile.write(payload + b"data: [DONE]\n\n")
 
     def log_message(self, fmt, *args):
         pass
@@ -133,6 +150,62 @@ class TestBenchServingPromptLen(CustomTestCase):
                 self.assertEqual(
                     [b["stream_options"] for b in self.server.bodies], [sent] * 3
                 )
+
+    def _run_completions(self, chunks):
+        self.server.RequestHandlerClass = _CompletionHandler
+        self.server.chunks = chunks
+        set_global_args(
+            Namespace(
+                disable_stream=False,
+                disable_ignore_eos=True,
+                return_logprob=False,
+                top_logprobs_num=0,
+                header=None,
+                cache_report=True,
+            )
+        )
+        request = RequestFuncInput(
+            prompt="hello",
+            api_url=f"http://127.0.0.1:{self.server.server_port}/v1/completions",
+            prompt_len=ROW_PROMPT_LEN,
+            output_len=8,
+            model="dummy-model",
+            lora_name="",
+            image_data=None,
+            extra_request_body={},
+        )
+        with patch("sglang.benchmark.serving.get_auth_headers", return_value={}):
+            return asyncio.run(async_request_openai_completions(request))
+
+    def test_completion_metadata_chunks_keep_metrics_without_token_events(self):
+        out = self._run_completions(
+            [
+                {
+                    "choices": [],
+                    "usage": {"prompt_tokens": 123, "completion_tokens": 0},
+                    "sglext": {"cached_tokens_details": {"device": 64}},
+                },
+                {"choices": [{"text": "h"}]},
+                {"choices": [{"text": ""}]},
+                {"choices": [{"text": "i"}]},
+                {
+                    "choices": [],
+                    "usage": {"prompt_tokens": 123, "completion_tokens": 2},
+                },
+            ]
+        )
+        self.assertTrue(out.success, out.error)
+        self.assertEqual(out.generated_text, "hi")
+        self.assertEqual(out.prompt_len, 123)
+        self.assertEqual(out.output_len, 2)
+        self.assertEqual(out.cached_tokens, 64)
+        self.assertEqual(len(out.itl), 1)
+        self.assertGreater(out.ttft, 0)
+
+    def test_completion_error_frame_is_still_a_failed_request(self):
+        out = self._run_completions([{"error": {"message": "server failed"}}])
+        self.assertFalse(out.success)
+        self.assertTrue(out.error)
 
 
 if __name__ == "__main__":

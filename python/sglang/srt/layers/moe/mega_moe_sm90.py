@@ -19,6 +19,9 @@ from typing import TYPE_CHECKING, Optional
 
 import torch
 
+from sglang.srt.layers.moe.mega_moe_sm90_weight_reuse import (
+    expand_sm90_mxfp4_weights_for_call,
+)
 from sglang.srt.models.deepseek_common.utils import _device_sm
 
 if TYPE_CHECKING:
@@ -44,9 +47,9 @@ def _has_sm90_fused_fp4_api(deep_gemm) -> bool:
         hasattr(deep_gemm, name)
         for name in (
             "fp8_mxfp4_mega_moe",
-            "get_symm_buffer_for_sm90_fused_mega_moe",
+            "get_symm_buffer_for_sm90_mega_moe",
             "mega_moe_pre_dispatch_sm90",
-            "transform_weights_for_fp8_mxfp4_fused_mega_moe_sm90",
+            "transform_weights_for_fp8_mxfp4_mega_moe_sm90",
         )
     )
 
@@ -84,6 +87,7 @@ def run_sm90_mega_routed(
     routed_scaling_factor: float = 1.0,
     num_tokens_bound: Optional[int] = None,
     pre_dispatch_in_buffer: bool = False,
+    cumulative_local_expert_recv_stats: Optional[torch.Tensor] = None,
 ) -> torch.Tensor:
     import deep_gemm
 
@@ -101,6 +105,11 @@ def run_sm90_mega_routed(
             routed_scaling_factor=routed_scaling_factor,
         )
 
+    stats_args = (
+        {}
+        if cumulative_local_expert_recv_stats is None
+        else {"cumulative_local_expert_recv_stats": cumulative_local_expert_recv_stats}
+    )
     if getattr(experts, "_mega_moe_sm90_fused_fp4", False):
         # Use the current parameters so post-load staging and EPLB see the
         # same storage as the kernel, including each expert's secondary scale.
@@ -110,13 +119,21 @@ def run_sm90_mega_routed(
             dtype=torch.bfloat16,
             device=hidden_states.device,
         )
+        l1 = (experts.w13_weight, getattr(experts, scale1), experts.w13_mega_scale_2)
+        l2 = (experts.w2_weight, getattr(experts, scale2), experts.w2_mega_scale_2)
+        expanded = expand_sm90_mxfp4_weights_for_call(
+            experts, buf, l1, l2, num_tokens_bound
+        )
+        reuse_args = {} if expanded is None else {"preexpanded_weights": expanded}
         deep_gemm.fp8_mxfp4_mega_moe(
             y,
-            (experts.w13_weight, getattr(experts, scale1), experts.w13_mega_scale_2),
-            (experts.w2_weight, getattr(experts, scale2), experts.w2_mega_scale_2),
+            l1,
+            l2,
             buf,
             activation_clamp=activation_clamp,
             num_tokens_bound=num_tokens_bound,
+            **reuse_args,
+            **stats_args,
         )
         return y
 
@@ -137,6 +154,7 @@ def run_sm90_mega_routed(
         activation="swiglu",
         activation_clamp=activation_clamp,
         fast_math=True,
+        **stats_args,
     )
     y = y[:num_tokens]
 
@@ -215,7 +233,7 @@ def build_sm90_fp4_mega_moe_experts_weights(
 
     The DeepGEMM PR #53 transform interleaves gate/up in gran-8 rows and packs
     four UE8M0 bytes per int32 along K. This is not SM100's MN-major SF layout.
-    The PR #473 API uses tiled FP4 with relative exponents and per-expert
+    The SGL DeepGEMM PR #176 API uses tiled FP4 with relative exponents and per-expert
     secondary scales. Replace parameters before KV sizing in either path.
     """
     if getattr(experts, "_mega_moe_weights_built", False):
@@ -251,7 +269,7 @@ def build_sm90_fp4_mega_moe_experts_weights(
     if not (has_fused or has_legacy):
         raise RuntimeError(
             "SM90 W4A8 MegaMoE requires the SM90 APIs from DeepGEMM PR #53 "
-            "or PR #473. The generic SM100 fp8_fp4_mega_moe API is insufficient."
+            "or SGL PR #176. The generic SM100 fp8_fp4_mega_moe API is insufficient."
         )
 
     w13, w2 = experts.w13_weight.data, experts.w2_weight.data
@@ -277,7 +295,7 @@ def build_sm90_fp4_mega_moe_experts_weights(
         hidden % 512 == 0 and hidden <= 8192 and w13.shape[1] % 512 == 0
     )
     if use_fused:
-        l1, l2 = deep_gemm.transform_weights_for_fp8_mxfp4_fused_mega_moe_sm90(
+        l1, l2 = deep_gemm.transform_weights_for_fp8_mxfp4_mega_moe_sm90(
             (w13, scales[0].data), (w2, scales[1].data), layout="tiled"
         )
         experts.w13_weight.data, scales[0].data, w13_scale_2 = l1
@@ -298,7 +316,7 @@ def build_sm90_fp4_mega_moe_experts_weights(
 
     if not has_legacy:
         raise ValueError(
-            "DeepGEMM PR #473 requires hidden and 2 * intermediate_size to "
+            "DeepGEMM PR #176 requires hidden and 2 * intermediate_size to "
             "be multiples of 512 and hidden <= 8192"
         )
 
