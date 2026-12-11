@@ -111,12 +111,12 @@ def should_use_mega_gate(moe, hidden_states: torch.Tensor, forward_batch) -> boo
         or forward_batch is None
     ):
         return False
-    # Prefill, decode and verify; draft extend keeps the regular router.
+    # Prefill, decode, verify and draft extend share the routing row contract.
     mode = forward_batch.forward_mode
     # The routing and the Mega-mHC input go to MegaMoE's buffer, sized to its token cap.
     max_rows = envs.SGLANG_OPT_DEEPGEMM_MEGA_MOE_NUM_MAX_TOKENS_PER_RANK.get()
     return (
-        (mode.is_decode() or mode.is_extend())
+        (mode.is_decode() or mode.is_extend(include_draft_extend_v2=True))
         and moe.mega_gate_supported
         and 0 < hidden_states.shape[0] <= max_rows
         and not get_forward().sp_active

@@ -235,8 +235,19 @@ class TestSM90MegaMHC(unittest.TestCase):
             norm,
         )
         boundary = mhc.HcNextBoundary(norm, False, True, hc)
-        with envs.SGLANG_OPT_DSV41_MEGA_MHC_SM90_PREFILL.override(True):
-            for rows in (32, 4096):
+        with (
+            envs.SGLANG_OPT_DSV41_MEGA_MHC_SM90_PREFILL.override(True),
+            envs.SGLANG_OPT_DSV41_MEGA_MHC_SM90_DECODE.override(True),
+        ):
+            for mode, rows in (
+                (ForwardMode.EXTEND, 32),
+                (ForwardMode.EXTEND, 4096),
+                (ForwardMode.TARGET_VERIFY, 16),
+                (ForwardMode.DRAFT_EXTEND_V2, 5),
+                (ForwardMode.DRAFT_EXTEND_V2, 16),
+                (ForwardMode.DRAFT_EXTEND_V2, 80),
+            ):
+                is_decode = mhc.mega_mhc_is_decode(SimpleNamespace(forward_mode=mode))
                 y = torch.randn(rows, 5120, device="cuda", dtype=torch.bfloat16)
                 r = torch.randn(rows, 4, 5120, device="cuda", dtype=torch.bfloat16)
                 coeff = (
@@ -246,7 +257,7 @@ class TestSM90MegaMHC(unittest.TestCase):
                 )
 
                 def run():
-                    return mhc._post_fusion(hc, y, r, coeff, boundary, False)
+                    return mhc._post_fusion(hc, y, r, coeff, boundary, is_decode)
 
                 run()
                 torch.cuda.synchronize()
