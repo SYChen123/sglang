@@ -1,5 +1,6 @@
 # Adapted from qwen2.py
 import logging
+import os
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import torch
@@ -335,6 +336,19 @@ class Qwen3Attention(nn.Module):
             and self.q_norm.variance_epsilon == self.k_norm.variance_epsilon
         )
 
+        self.use_mega_qk_kv = (
+            os.environ.get("SGLANG_QWEN3_8B_QK_KV") == "1"
+            and self.use_prefill_qk_norm_rope
+            and attention_backends()[0] == "fa3"
+            and self.num_heads == 32
+            and self.num_kv_heads == 8
+            and self.q_norm.variance_epsilon == 1e-6
+        )
+        if self.use_mega_qk_kv:
+            from sglang.kernels.ops.attention.qwen3_qk_kv import operator
+
+            operator()
+
         self.use_fused_qk_norm_mrope = (
             _has_fused_qk_norm_mrope
             and isinstance(self.rotary_emb, MRotaryEmbedding)
@@ -506,7 +520,44 @@ class Qwen3Attention(nn.Module):
                 k_cache.dtype in (act_dtype, aiter_dtypes.fp8)
             )
 
-        if use_aiter_fused:
+        if (
+            self.use_mega_qk_kv
+            and not isinstance(hidden_states, tuple)
+            and hidden_states.dtype == torch.bfloat16
+            and (forward_batch.forward_mode.is_decode()
+                 or forward_batch.forward_mode == ForwardMode.EXTEND)
+            and positions.ndim == 1
+            and positions.dtype == torch.int64
+            and self.rotary_emb.cos_sin_cache.dtype == torch.float32
+            and forward_batch.out_cache_loc.dtype == torch.int64
+        ):
+            from sglang.kernels.ops.attention.qwen3_qk_kv import (
+                qwen3_qk_kv_decode,
+                qwen3_qk_kv_prefill,
+            )
+
+            k_cache, v_cache = get_kv_layers().read(self.attn.layer_id).kv()
+            if k_cache.dtype == torch.bfloat16 and k_cache.ndim == 3:
+                packed, _ = self.qkv_proj(hidden_states)
+                q, k, v = packed.split([self.q_size, self.kv_size, self.kv_size], dim=-1)
+                args = (
+                    packed,
+                    self.q_norm.weight,
+                    self.k_norm.weight,
+                    self.rotary_emb.cos_sin_cache,
+                    positions,
+                    forward_batch.out_cache_loc,
+                    k_cache,
+                    v_cache,
+                )
+                if forward_batch.forward_mode.is_decode():
+                    qwen3_qk_kv_decode(*args)
+                else:
+                    q = qwen3_qk_kv_prefill(*args)
+                save_kv_cache = False
+            else:
+                q, k, v = self.forward_prepare_native(positions, hidden_states, forward_batch)
+        elif use_aiter_fused:
             q, k, v = self.forward_prepare_aiter_fused(
                 positions, hidden_states, forward_batch, k_cache, v_cache
             )
