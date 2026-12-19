@@ -1,0 +1,69 @@
+test/registered/unit/model_executor/model_runner_components/test_cuda_graph_setup.py
+  s_36493bd95ca744::t_774fc15c525d51 63
+test/registered/unit/layers/test_dsv41_cp_decode_dp.py
+  s_36493bd95ca744::t_da5104740aec78 30-33,36-42,138,310
+  s_36493bd95ca744::t_1c001b8545f94e 34-35
+  s_36493bd95ca744::t_16d79ca06d04f4 89-91,95-97
+  s_36493bd95ca744::t_3f3f76ddfa177b 14,49,62,139,346
+  s_36493bd95ca744::t_d800539baee919 16-20,75-88,92-94,98-102
+python/sglang/srt/layers/cp/cp_decode_attn_tp.py
+  s_36493bd95ca744::t_774fc15c525d51 51,85,89,97-102
+docs/cookbook/autoregressive/DeepSeek/DeepSeek-V4.mdx
+  s_36493bd95ca744::t_774fc15c525d51 883
+python/sglang/srt/layers/attention/deepseek_v4_backend.py
+  s_36493bd95ca744::t_4a5254c521aaa3 2187
+  s_36493bd95ca744::t_3f3f76ddfa177b 1286,1368,1391,1395-1396,3621,3751
+python/sglang/srt/models/deepseek_v4.py
+  s_36493bd95ca744::t_3f3f76ddfa177b 1021,1044,1431,2766,2802,2804,2807,2879,2963-2965,2981-2983,2985,3136-3137,3158,3162
+  s_36493bd95ca744::t_d800539baee919 2808-2810,3159-3161
+test/registered/unit/layers/test_dsv41_cp_fp8_views.py
+  s_36493bd95ca744::t_da5104740aec78 4,26,30-31,34,38
+  s_36493bd95ca744::t_4a5254c521aaa3 27-28
+python/sglang/srt/models/deepseek_common/cp_moe_fp8_transport.py
+  s_36493bd95ca744::t_774fc15c525d51 53
+tools/sglang-simulator/src/sglang_simulator/simulation/sglang/parallel.py
+  s_36493bd95ca744::t_774fc15c525d51 187
+docs/docs/advanced_features/server_arguments.mdx
+  s_36493bd95ca744::t_774fc15c525d51 3201
+python/sglang/srt/arg_groups/fields/parallel.py
+  s_36493bd95ca744::t_774fc15c525d51 195-198
+test/registered/unit/layers/test_dsv41_cp_tail.py
+  s_36493bd95ca744::t_da5104740aec78 27-40,69,113
+test/registered/e2e/cp/test_cp_decode_attn_tp_server.py
+  s_36493bd95ca744::t_774fc15c525d51 245-246,320
+python/sglang/srt/arg_groups/field_order.py
+  s_36493bd95ca744::t_774fc15c525d51 93
+test/registered/unit/layer_boundary/test_cp_decode_dispatch.py
+  s_36493bd95ca744::t_774fc15c525d51 70
+test/registered/unit/server_args/test_server_args.py
+  s_36493bd95ca744::t_d800539baee919 2697-2706,2755
+test/registered/e2e/cp/test_cp_decode_attn_tp.py
+  s_36493bd95ca744::t_774fc15c525d51 44
+python/sglang/srt/arg_groups/model_hook.py
+  s_36493bd95ca744::t_774fc15c525d51 246
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "afce54fadb929e0716b5bdab6f6f57f95b890f8a",
+  "prompts": {},
+  "sessions": {
+    "s_36493bd95ca744": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1aef1-3499-7ea2-a78a-62342a0de71c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "SYChen123 <csy512356@ant-intl.com>"
+    }
+  },
+  "trace_turns": {
+    "t_16d79ca06d04f4": 7,
+    "t_1c001b8545f94e": 7,
+    "t_3f3f76ddfa177b": 7,
+    "t_4a5254c521aaa3": 7,
+    "t_774fc15c525d51": 7,
+    "t_d800539baee919": 7,
+    "t_da5104740aec78": 7
+  }
+}
