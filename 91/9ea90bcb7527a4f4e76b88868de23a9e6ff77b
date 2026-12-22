@@ -1,0 +1,19 @@
+python/sglang/srt/models/deepseek_v4.py
+  s_5b73842eb2bbb6::t_e48c46613f113c 3662-3685,4332-4343
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "919ea90bcb7527a4f4e76b88868de23a9e6ff77b",
+  "prompts": {},
+  "sessions": {
+    "s_5b73842eb2bbb6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27379-8dcc-7200-b2d7-82bd0954a99a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "SYChen123 <csy512356@ant-intl.com>"
+    }
+  }
+}

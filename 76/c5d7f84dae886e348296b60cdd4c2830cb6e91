@@ -1,0 +1,26 @@
+docs/src/snippets/configs/RadixArk/daisyrose-27b.jsx
+  s_5b73842eb2bbb6::t_f8a35108240830 16,21,47-48,74-75,118,121,130-137,185-186,526-555
+docs/src/snippets/configs/inclusionAI/ming-image.jsx
+  s_5b73842eb2bbb6::t_89973dde6878e8 3-6,110-121,155-164,167-169
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "76c5d7f84dae886e348296b60cdd4c2830cb6e91",
+  "prompts": {},
+  "humans": {
+    "h_a03120ac5f9110": {
+      "author": "SYChen123 <csy512356@ant-intl.com>"
+    }
+  },
+  "sessions": {
+    "s_5b73842eb2bbb6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27379-8dcc-7200-b2d7-82bd0954a99a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "SYChen123 <csy512356@ant-intl.com>"
+    }
+  }
+}

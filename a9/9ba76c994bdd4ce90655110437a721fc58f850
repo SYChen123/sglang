@@ -1,0 +1,27 @@
+python/sglang/srt/models/deepseek_v4_verify.py
+  s_5b73842eb2bbb6::t_f6244c7e859ad1 1-58
+python/sglang/srt/models/deepseek_v4_mhc.py
+  s_5b73842eb2bbb6::t_5b9b3960b79f76 56,269,309,328,741-750
+python/sglang/srt/models/deepseek_v4_boundary.py
+  s_5b73842eb2bbb6::t_5b9b3960b79f76 34,168,203,228-229
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "a99ba76c994bdd4ce90655110437a721fc58f850",
+  "prompts": {},
+  "sessions": {
+    "s_5b73842eb2bbb6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27379-8dcc-7200-b2d7-82bd0954a99a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "SYChen123 <csy512356@ant-intl.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5b9b3960b79f76": 19,
+    "t_f6244c7e859ad1": 19
+  }
+}

@@ -1,0 +1,36 @@
+python/sglang/srt/layers/attention/dsv4/c2_check.py
+  s_5b73842eb2bbb6::t_c1cf7e038122ff 1-53
+python/sglang/srt/layers/attention/deepseek_v4_backend.py
+  s_5b73842eb2bbb6::t_3ac64584e186b0 3719-3740
+python/sglang/srt/layers/attention/dsv4/c2_arena.py
+  s_5b73842eb2bbb6::t_9271ec093f2785 1-79
+python/sglang/srt/layers/attention/dsv4/c2_buffers.py
+  s_5b73842eb2bbb6::t_aa77649c528660 1-80
+python/sglang/srt/layers/attention/dsv4/c2_counters.py
+  s_5b73842eb2bbb6::t_f5850cc9270e9b 1-25
+python/sglang/srt/layers/attention/dsv4/c2_cp.py
+  s_5b73842eb2bbb6::t_c322fb335f73d0 1-99
+python/sglang/srt/layers/attention/dsv4/c2_dispatch.py
+  s_5b73842eb2bbb6::t_ce03d9eb1c6302 1-117
+python/sglang/srt/layers/attention/dsv4/c2_geometry.py
+  s_5b73842eb2bbb6::t_d8bde3ef0f2b67 1-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "41e7d46ecb3082f29c7cbe86d5aa07eb8abc8211",
+  "prompts": {},
+  "sessions": {
+    "s_5b73842eb2bbb6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27379-8dcc-7200-b2d7-82bd0954a99a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "SYChen123 <csy512356@ant-intl.com>"
+    }
+  },
+  "trace_turns": {
+    "t_c1cf7e038122ff": 19
+  }
+}

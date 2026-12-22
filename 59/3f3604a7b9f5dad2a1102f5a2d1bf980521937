@@ -1,0 +1,39 @@
+python/sglang/srt/layers/attention/dsv4/verify_rows.py
+  s_5b73842eb2bbb6::t_adcb26e402dabb 1-54
+  s_5b73842eb2bbb6::t_d2844b140f8456 55-56
+python/sglang/srt/layers/attention/dsv4/verify_select.py
+  s_5b73842eb2bbb6::t_0c2c5fbdf45b96 1-37
+  s_5b73842eb2bbb6::t_64f68f5c936be0 38-56
+python/sglang/srt/layers/attention/deepseek_v4_backend.py
+  s_5b73842eb2bbb6::t_b6ac16b1a96f4e 4121-4130,4404,4497-4515
+python/sglang/srt/layers/attention/dsv4/verify_arena.py
+  s_5b73842eb2bbb6::t_29cea205b70e3a 1-79
+python/sglang/srt/layers/attention/dsv4/verify_flash.py
+  s_5b73842eb2bbb6::t_5660b5e7c0b535 1-57
+python/sglang/srt/layers/attention/dsv4/verify_plan.py
+  s_5b73842eb2bbb6::t_113a00e3e084b8 1-70
+python/sglang/srt/models/deepseek_v4.py
+  s_5b73842eb2bbb6::t_f8260c8b525059 2286,2531-2534,2795-2812,2915,2926-2944,3040-3051
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "593f3604a7b9f5dad2a1102f5a2d1bf980521937",
+  "prompts": {},
+  "sessions": {
+    "s_5b73842eb2bbb6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27379-8dcc-7200-b2d7-82bd0954a99a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "SYChen123 <csy512356@ant-intl.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0c2c5fbdf45b96": 19,
+    "t_1ed454e3a1ce2b": 19,
+    "t_98b1fd8a8538f8": 19,
+    "t_adcb26e402dabb": 19
+  }
+}
